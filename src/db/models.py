@@ -1,0 +1,80 @@
+import uuid
+from datetime import datetime
+
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import ForeignKey, Index, String, Text, func
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+from src.config import get_settings
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Video(Base):
+    __tablename__ = "videos"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    path: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    duration_seconds: Mapped[float | None] = mapped_column()
+    frame_rate: Mapped[float | None] = mapped_column()
+    resolution: Mapped[str | None] = mapped_column(String(50))
+    status: Mapped[str] = mapped_column(String(50), default="pending")
+    error_message: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+    scenes: Mapped[list["Scene"]] = relationship(
+        back_populates="video", cascade="all, delete-orphan"
+    )
+
+
+class Scene(Base):
+    __tablename__ = "scenes"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    video_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("videos.id", ondelete="CASCADE"), nullable=False
+    )
+    scene_index: Mapped[int] = mapped_column(nullable=False)
+    start_time: Mapped[float] = mapped_column(nullable=False)
+    end_time: Mapped[float] = mapped_column(nullable=False)
+    keyframe_path: Mapped[str | None] = mapped_column(Text)
+    scene_path: Mapped[str | None] = mapped_column(Text)
+    caption: Mapped[str | None] = mapped_column(Text)
+    caption_embedding = mapped_column(Vector(get_settings().embedding_dim))
+    siglip_embedding = mapped_column(Vector(get_settings().embedding_dim))
+    processing_status: Mapped[str] = mapped_column(String(50), default="pending")
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    video: Mapped["Video"] = relationship(back_populates="scenes")
+
+    @property
+    def duration(self) -> float:
+        return self.end_time - self.start_time
+
+    __table_args__ = (
+        Index("ix_scenes_video_id", "video_id"),
+        Index("ix_scenes_processing_status", "processing_status"),
+        Index(
+            "ix_scenes_siglip_embedding",
+            "siglip_embedding",
+            postgresql_using="hnsw",
+            postgresql_with={"m": 16, "ef_construction": 64},
+            postgresql_ops={"siglip_embedding": "vector_cosine_ops"},
+        ),
+        Index(
+            "ix_scenes_caption_embedding",
+            "caption_embedding",
+            postgresql_using="hnsw",
+            postgresql_with={"m": 16, "ef_construction": 64},
+            postgresql_ops={"caption_embedding": "vector_cosine_ops"},
+        ),
+    )
