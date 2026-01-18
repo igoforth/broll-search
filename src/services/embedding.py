@@ -21,15 +21,9 @@ def _get_model():
 
     if _model is None:
         _device = "cuda" if torch.cuda.is_available() else "cpu"
-        _model = AutoModel.from_pretrained(
-            settings.siglip_model,
-            trust_remote_code=True,
-        ).to(_device)
+        _processor = AutoProcessor.from_pretrained(settings.siglip_model)
+        _model = AutoModel.from_pretrained(settings.siglip_model).to(_device)
         _model.eval()
-        _processor = AutoProcessor.from_pretrained(
-            settings.siglip_model,
-            trust_remote_code=True,
-        )
 
     return _model, _processor, _device
 

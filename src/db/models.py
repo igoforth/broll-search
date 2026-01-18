@@ -47,7 +47,8 @@ class Scene(Base):
     start_time: Mapped[float] = mapped_column(nullable=False)
     end_time: Mapped[float] = mapped_column(nullable=False)
     keyframe_path: Mapped[str | None] = mapped_column(Text)
-    scene_path: Mapped[str | None] = mapped_column(Text)
+    scene_clip_path: Mapped[str | None] = mapped_column(Text)  # Intermediate clip for captioning
+    scene_path: Mapped[str | None] = mapped_column(Text)  # Final clip for download
     caption: Mapped[str | None] = mapped_column(Text)
     caption_embedding = mapped_column(Vector(get_settings().embedding_dim))
     siglip_embedding = mapped_column(Vector(get_settings().embedding_dim))

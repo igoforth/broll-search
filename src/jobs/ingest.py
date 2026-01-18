@@ -32,10 +32,10 @@ async def ingest_videos(
     async with async_session_factory() as session:
         for video_path in video_files:
             try:
-                video = await process_video(session, video_path, force_reprocess)
-                if video:
+                scene_count = await process_video(session, video_path, force_reprocess)
+                if scene_count is not None:
                     results["videos_processed"] += 1
-                    results["scenes_created"] += len(video.scenes)
+                    results["scenes_created"] += scene_count
             except Exception as e:
                 logger.exception(f"Error processing {video_path}")
                 results["errors"].append({"path": str(video_path), "error": str(e)})
@@ -50,7 +50,7 @@ async def process_video(
     session: AsyncSession,
     video_path: Path,
     force_reprocess: bool = False,
-) -> Video | None:
+) -> int | None:
     stmt = select(Video).where(Video.path == str(video_path))
     result = await session.execute(stmt)
     existing = result.scalar_one_or_none()
@@ -80,6 +80,7 @@ async def process_video(
         video.resolution = metadata["resolution"]
 
         scenes = await detect_scenes(video_path)
+        scene_count = 0
 
         for idx, (start_time, end_time) in enumerate(scenes):
             scene = Scene(
@@ -99,21 +100,35 @@ async def process_video(
             )
             scene.keyframe_path = str(keyframe_path) if keyframe_path else None
 
-            scene_clip_path = await extract_scene_clip(
+            # Extract intermediate clip for Molmo captioning
+            intermediate_clip_path = await extract_scene_clip(
                 video_path,
                 start_time,
                 end_time,
                 video.id,
                 idx,
+                intermediate=True,
             )
-            scene.scene_path = str(scene_clip_path) if scene_clip_path else None
+            scene.scene_clip_path = str(intermediate_clip_path) if intermediate_clip_path else None
 
-            scene.processing_status = "keyframe_extracted"
+            # Extract final clip for download
+            final_clip_path = await extract_scene_clip(
+                video_path,
+                start_time,
+                end_time,
+                video.id,
+                idx,
+                intermediate=False,
+            )
+            scene.scene_path = str(final_clip_path) if final_clip_path else None
+
+            scene.processing_status = "clips_extracted"
             session.add(scene)
+            scene_count += 1
 
         video.status = "completed"
         await session.commit()
-        return video
+        return scene_count
 
     except Exception as e:
         video.status = "failed"

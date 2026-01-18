@@ -25,7 +25,7 @@ async def caption_scenes(
 
     async with async_session_factory() as session:
         stmt = select(Scene).where(
-            Scene.processing_status.in_(["pending", "keyframe_extracted"])
+            Scene.processing_status.in_(["pending", "clips_extracted"])
         )
         if video_id:
             stmt = stmt.where(Scene.video_id == UUID(video_id))
@@ -54,14 +54,14 @@ async def caption_scenes(
 
 
 async def process_scene_caption(session: AsyncSession, scene: Scene) -> None:
-    if not scene.keyframe_path:
-        raise ValueError(f"Scene {scene.id} has no keyframe path")
+    if not scene.scene_clip_path:
+        raise ValueError(f"Scene {scene.id} has no scene clip path")
 
-    keyframe_path = Path(scene.keyframe_path)
-    if not keyframe_path.exists():
-        raise FileNotFoundError(f"Keyframe not found: {keyframe_path}")
+    clip_path = Path(scene.scene_clip_path)
+    if not clip_path.exists():
+        raise FileNotFoundError(f"Scene clip not found: {clip_path}")
 
-    caption = await generate_caption(keyframe_path)
+    caption = await generate_caption(clip_path)
     scene.caption = caption
 
     embedding = await get_text_embedding(caption)
@@ -69,7 +69,12 @@ async def process_scene_caption(session: AsyncSession, scene: Scene) -> None:
 
     scene.processing_status = "captioned"
 
+    # Delete intermediate clip after captioning
     if settings.delete_intermediates:
-        pass
+        try:
+            clip_path.unlink()
+            scene.scene_clip_path = None
+        except OSError:
+            pass
 
     await session.flush()

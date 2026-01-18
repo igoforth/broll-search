@@ -7,19 +7,27 @@ from src.config import get_settings
 
 settings = get_settings()
 
-CAPTION_PROMPT = """Describe this video frame in one detailed sentence.
-Focus on: who is visible, what they're doing, the setting,
-and any notable objects or actions. Do not speculate about narrative context."""
+CAPTION_PROMPT = """Describe this video clip in one detailed sentence.
+Focus on: who is visible, what actions they perform, the setting,
+and any notable movement or changes. Do not speculate about narrative context."""
 
 
-async def generate_caption(image_path: Path) -> str:
-    with open(image_path, "rb") as f:
-        image_data = base64.b64encode(f.read()).decode("utf-8")
+async def generate_caption(video_path: Path) -> str:
+    """Generate a caption for a video clip using Molmo 2."""
+    with open(video_path, "rb") as f:
+        video_data = base64.b64encode(f.read()).decode("utf-8")
 
-    suffix = image_path.suffix.lower()
-    media_type = "image/jpeg" if suffix in (".jpg", ".jpeg") else "image/png"
+    suffix = video_path.suffix.lower()
+    if suffix in (".mp4", ".m4v"):
+        media_type = "video/mp4"
+    elif suffix in (".webm",):
+        media_type = "video/webm"
+    elif suffix in (".mov",):
+        media_type = "video/quicktime"
+    else:
+        media_type = "video/mp4"
 
-    async with httpx.AsyncClient(timeout=60.0) as client:
+    async with httpx.AsyncClient(timeout=120.0) as client:
         response = await client.post(
             "https://openrouter.ai/api/v1/chat/completions",
             headers={
@@ -33,14 +41,14 @@ async def generate_caption(image_path: Path) -> str:
                         "role": "user",
                         "content": [
                             {
-                                "type": "image_url",
-                                "image_url": {
-                                    "url": f"data:{media_type};base64,{image_data}"
-                                },
-                            },
-                            {
                                 "type": "text",
                                 "text": CAPTION_PROMPT,
+                            },
+                            {
+                                "type": "video_url",
+                                "video_url": {
+                                    "url": f"data:{media_type};base64,{video_data}"
+                                },
                             },
                         ],
                     }

@@ -6,27 +6,28 @@ AI-powered B-roll footage search using scene detection, visual embeddings, and n
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                              FastAPI Server                                 │
+│                              FastAPI Server                                  │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                             │
-│  ┌──────────────────────────────────────────────────────────────────────┐   │
-│  │                    In-Memory Async Job Queue                         │   │
-│  │   ┌─────────┐   ┌─────────┐   ┌─────────┐   ┌─────────┐              │   │
-│  │   │ Worker  │   │ Worker  │   │ Worker  │   │ Worker  │  (N workers) │   │
-│  │   └─────────┘   └─────────┘   └─────────┘   └─────────┘              │   │
-│  └──────────────────────────────────────────────────────────────────────┘   │
+│  ┌──────────────────────────────────────────────────────────────────────┐  │
+│  │                    In-Memory Async Job Queue                          │  │
+│  │   ┌─────────┐   ┌─────────┐   ┌─────────┐   ┌─────────┐             │  │
+│  │   │ Worker  │   │ Worker  │   │ Worker  │   │ Worker  │  (N workers)│  │
+│  │   └─────────┘   └─────────┘   └─────────┘   └─────────┘             │  │
+│  └──────────────────────────────────────────────────────────────────────┘  │
 │         │                 │                  │                              │
 │         ▼                 ▼                  ▼                              │
-│  ┌─────────────┐    ┌─────────────┐    ┌─────────────┐    ┌─────────────┐   │
-│  │   Ingest    │    │   Caption   │    │    Embed    │    │   Search    │   │
-│  │    Job      │    │    Job      │    │    Job      │    │     API     │   │
-│  └─────────────┘    └─────────────┘    └─────────────┘    └─────────────┘   │
+│  ┌─────────────┐    ┌─────────────┐    ┌─────────────┐    ┌─────────────┐  │
+│  │   Ingest    │    │   Caption   │    │    Embed    │    │   Search    │  │
+│  │    Job      │    │    Job      │    │    Job      │    │     API     │  │
+│  └─────────────┘    └─────────────┘    └─────────────┘    └─────────────┘  │
 │         │                 │                  │                   │          │
 │         ▼                 ▼                  ▼                   ▼          │
-│  ┌─────────────┐    ┌─────────────┐    ┌─────────────┐    ┌─────────────┐   │
-│  │  PyScene    │    │  OpenRouter │    │   SigLIP 2  │    │  pgvector   │   │
-│  │  Detect     │    │  (Molmo 2)  │    │   (local)   │    │             │   │
-│  └─────────────┘    └─────────────┘    └─────────────┘    └─────────────┘   │
+│  ┌─────────────┐    ┌─────────────┐    ┌─────────────┐    ┌─────────────┐  │
+│  │  PyScene    │    │  OpenRouter │    │   SigLIP 2  │    │  pgvector   │  │
+│  │  Detect     │    │  (Molmo 2)  │    │   (local)   │    │             │  │
+│  │             │    │ VIDEO input │    │ IMAGE input │    │             │  │
+│  └─────────────┘    └─────────────┘    └─────────────┘    └─────────────┘  │
 │                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
                                       │
@@ -35,11 +36,15 @@ AI-powered B-roll footage search using scene detection, visual embeddings, and n
 │                           PostgreSQL 18 + pgvector                          │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │  videos: id, path, filename, duration, status, created_at                   │
-│  scenes: id, video_id, start_time, end_time, keyframe_path, scene_path      │
-│  captions: id, scene_id, caption, caption_embedding (vector)                │
-│  embeddings: id, scene_id, siglip_embedding (vector)                        │
+│  scenes: id, video_id, start_time, end_time, keyframe_path, scene_path,     │
+│          caption, caption_embedding (vector), siglip_embedding (vector)     │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
+
+**Processing Flow:**
+- **Ingest**: Extract scene clips (video) + keyframes (image) from source videos
+- **Caption**: Send scene clips (video) to Molmo 2 for temporal understanding
+- **Embed**: Send keyframes (image) to SigLIP 2 for visual similarity search
 
 **Note**: Jobs are processed in-memory. Job state is lost on server restart. 
 For persistence, check job progress via the API or query scene processing_status in the database.
@@ -82,8 +87,8 @@ broll-search/
 │   ├── services/
 │   │   ├── __init__.py
 │   │   ├── scene_detect.py     # PySceneDetect wrapper
-│   │   ├── captioning.py       # OpenRouter/Molmo client
-│   │   ├── embedding.py        # SigLIP model wrapper
+│   │   ├── captioning.py       # OpenRouter/Molmo client (video input)
+│   │   ├── embedding.py        # SigLIP model wrapper (image input)
 │   │   └── search.py           # Vector similarity search
 │   └── utils/
 │       ├── __init__.py
@@ -144,7 +149,7 @@ CREATE TABLE videos (
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Scenes table
+-- Scenes table (contains captions and embeddings directly)
 CREATE TABLE scenes (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     video_id UUID REFERENCES videos(id) ON DELETE CASCADE,
@@ -152,18 +157,19 @@ CREATE TABLE scenes (
     start_time FLOAT NOT NULL,
     end_time FLOAT NOT NULL,
     duration FLOAT GENERATED ALWAYS AS (end_time - start_time) STORED,
-    keyframe_path TEXT,           -- Thumbnail image
-    scene_path TEXT,              -- Extracted clip (in OUTPUT_PATH)
-    caption TEXT,
-    caption_embedding vector(1152),
-    siglip_embedding vector(1152),
-    processing_status TEXT DEFAULT 'pending',
+    keyframe_path TEXT,               -- Thumbnail image (for SigLIP + display)
+    scene_clip_path TEXT,             -- Intermediate video clip (deleted after captioning)
+    scene_path TEXT,                  -- Final extracted clip (in OUTPUT_PATH for download)
+    caption TEXT,                     -- Generated by Molmo 2 from video clip
+    caption_embedding vector(1152),   -- Caption embedded with SigLIP text encoder
+    siglip_embedding vector(1152),    -- Keyframe embedded with SigLIP vision encoder
+    processing_status TEXT DEFAULT 'pending', -- pending, captioned, embedded, complete
     created_at TIMESTAMPTZ DEFAULT NOW(),
     
     UNIQUE(video_id, scene_index)
 );
 
--- Indexes for vector search
+-- Indexes for vector search (HNSW for fast approximate nearest neighbor)
 CREATE INDEX ON scenes USING hnsw (siglip_embedding vector_cosine_ops);
 CREATE INDEX ON scenes USING hnsw (caption_embedding vector_cosine_ops);
 CREATE INDEX ON scenes (video_id);
@@ -404,11 +410,15 @@ async def ingest_videos(ctx, filename_pattern: str = "*.mp4"):
        a. Extract metadata (duration, fps, resolution)
        b. Run PySceneDetect to find scene boundaries
        c. For each scene:
-          - Extract keyframe (middle of scene) → INTERMEDIATE_PATH
-          - Extract scene clip → OUTPUT_PATH
+          - Extract scene clip (full video segment) → INTERMEDIATE_PATH (for captioning)
+          - Extract keyframe (middle of scene) → THUMBNAIL_PATH (for search results)
+          - Copy scene clip → OUTPUT_PATH (for download)
           - Insert scene record into DB
        d. Update video status to 'scenes_detected'
-    3. Delete intermediate files if configured
+    3. Scene clips in INTERMEDIATE_PATH are deleted after captioning
+    
+    Note: We extract both the full scene clip (for Molmo 2 video captioning)
+    and a single keyframe (for SigLIP embedding + thumbnails).
     """
 ```
 
@@ -417,18 +427,23 @@ async def ingest_videos(ctx, filename_pattern: str = "*.mp4"):
 ```python
 async def caption_scenes(ctx, batch_size: int = 50, video_id: str = None):
     """
-    1. Query scenes with processing_status='pending' (or 'keyframe_extracted')
-    2. For each batch:
-       a. Load keyframe images
-       b. Send to OpenRouter (Molmo 2) with prompt:
-          "Describe this video frame in one detailed sentence. 
-           Focus on: who is visible, what they're doing, the setting, 
-           and any notable objects or actions. Do not speculate about 
-           narrative context."
+    1. Query scenes with processing_status='pending' (or 'scenes_extracted')
+    2. For each scene:
+       a. Load the extracted scene clip (short video, not keyframe)
+       b. Send video clip to OpenRouter (Molmo 2) with prompt:
+          "Describe this video clip in one detailed sentence. 
+           Focus on: who is visible, what actions they perform, 
+           the setting, and any notable movement or changes. 
+           Do not speculate about narrative context."
        c. Generate caption embedding using SigLIP text encoder
        d. Update scene record with caption + embedding
-       e. Delete keyframe from INTERMEDIATE_PATH if configured
+       e. Delete scene clip from INTERMEDIATE_PATH if configured
     3. Update processing_status to 'captioned'
+    
+    Note: Molmo 2 accepts native video input, capturing motion and 
+    temporal context that single keyframes would miss. This is critical
+    for B-roll where actions like "walking", "typing", "shaking hands"
+    can't be inferred from a still image.
     """
 ```
 
@@ -439,11 +454,14 @@ async def embed_keyframes(ctx, batch_size: int = 100, video_id: str = None):
     """
     1. Query scenes with processing_status='captioned' (or needs embedding)
     2. For each batch:
-       a. Load keyframe images (may need to re-extract if deleted)
+       a. Load keyframe images from THUMBNAIL_PATH
        b. Run through SigLIP 2 vision encoder
        c. Update scene record with siglip_embedding
     3. Update processing_status to 'complete'
-    4. Clean up any remaining intermediate files
+    
+    Note: SigLIP embeddings are generated from keyframes (still images),
+    not video clips. This enables image-to-image similarity search
+    for queries like "find scenes that look like this reference image".
     """
 ```
 
@@ -504,8 +522,7 @@ dependencies = [
 
 [[tool.uv.index]]
 name = "pytorch"
-# url = "https://download.pytorch.org/whl/nightly/cu129"
-url = "https://download.pytorch.org/whl/nightly/rocm6.4"
+url = "https://download.pytorch.org/whl/nightly/cu129"
 
 [[tool.uv.index]]
 name = "triton-nightly"

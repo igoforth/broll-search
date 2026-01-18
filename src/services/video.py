@@ -111,6 +111,7 @@ async def extract_scene_clip(
     end_time: float,
     video_id: UUID,
     scene_index: int,
+    intermediate: bool = False,
 ) -> Path | None:
     return await asyncio.to_thread(
         _extract_scene_clip_sync,
@@ -119,6 +120,7 @@ async def extract_scene_clip(
         end_time,
         video_id,
         scene_index,
+        intermediate,
     )
 
 
@@ -128,8 +130,12 @@ def _extract_scene_clip_sync(
     end_time: float,
     video_id: UUID,
     scene_index: int,
+    intermediate: bool = False,
 ) -> Path | None:
-    output_dir = settings.output_path
+    if intermediate:
+        output_dir = settings.intermediate_path
+    else:
+        output_dir = settings.output_path
     output_dir.mkdir(parents=True, exist_ok=True)
     output_path = output_dir / f"{video_id}_{scene_index:04d}.mp4"
 
