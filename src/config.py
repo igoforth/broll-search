@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     # Model config
     caption_model: str = "allenai/molmo-2-0829-8b"
     siglip_model: str = "google/siglip2-so400m-patch14-384"
-    embedding_dim: int = 1152
+    embedding_dim: int = 768
 
     # Processing
     scene_threshold: float = 27.0

@@ -11,6 +11,7 @@ from src.db.session import async_session_factory
 from src.jobs.queue import Job
 from src.services.captioning import generate_caption
 from src.services.embedding import get_text_embedding
+from src.services.transcription import transcribe_audio
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -61,9 +62,19 @@ async def process_scene_caption(session: AsyncSession, scene: Scene) -> None:
     if not clip_path.exists():
         raise FileNotFoundError(f"Scene clip not found: {clip_path}")
 
-    caption = await generate_caption(clip_path)
+    # Step 1: Transcribe audio
+    transcript = None
+    try:
+        transcript = await transcribe_audio(clip_path)
+        scene.transcript = transcript if transcript else None
+    except Exception as e:
+        logger.warning(f"Transcription failed for scene {scene.id}: {e}")
+
+    # Step 2: Generate caption with transcript context
+    caption = await generate_caption(clip_path, transcript=transcript)
     scene.caption = caption
 
+    # Step 3: Generate embedding
     embedding = await get_text_embedding(caption)
     scene.caption_embedding = embedding
 

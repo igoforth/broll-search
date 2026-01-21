@@ -49,7 +49,8 @@ class Scene(Base):
     keyframe_path: Mapped[str | None] = mapped_column(Text)
     scene_clip_path: Mapped[str | None] = mapped_column(Text)  # Intermediate clip for captioning
     scene_path: Mapped[str | None] = mapped_column(Text)  # Final clip for download
-    caption: Mapped[str | None] = mapped_column(Text)
+    transcript: Mapped[str | None] = mapped_column(Text)  # Raw audio transcription
+    caption: Mapped[str | None] = mapped_column(Text)  # Visual+audio-informed caption
     caption_embedding = mapped_column(Vector(get_settings().embedding_dim))
     siglip_embedding = mapped_column(Vector(get_settings().embedding_dim))
     processing_status: Mapped[str] = mapped_column(String(50), default="pending")
@@ -78,4 +79,5 @@ class Scene(Base):
             postgresql_with={"m": 16, "ef_construction": 64},
             postgresql_ops={"caption_embedding": "vector_cosine_ops"},
         ),
+        # Note: FTS index created manually in migration
     )

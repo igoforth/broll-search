@@ -91,3 +91,61 @@ class HealthResponse(BaseModel):
     status: str
     database: str
     jobs_queued: int
+
+
+class VideoDetailResponse(BaseModel):
+    id: str
+    path: str
+    filename: str
+    duration_seconds: float | None
+    frame_rate: float | None
+    resolution: str | None
+    status: str
+    error_message: str | None
+    created_at: datetime
+    scenes: list[SceneResponse]
+
+
+class SceneListResponse(BaseModel):
+    scenes: list[SceneResponse]
+    total: int
+
+
+class JobListResponse(BaseModel):
+    jobs: list[JobStatusResponse]
+    total: int
+
+
+class StatsResponse(BaseModel):
+    total_videos: int
+    total_scenes: int
+    scenes_pending: int
+    scenes_complete: int
+    jobs_queued: int
+    jobs_running: int
+
+
+class BrollSegment(BaseModel):
+    text: str
+    suggestions: list[SearchResult]
+
+
+class BrollSuggestionRequest(BaseModel):
+    transcript: str
+    suggestions_per_segment: int = Field(default=5, ge=1, le=20)
+    threshold: float = Field(default=0.3, ge=0.0, le=1.0)
+
+
+class BrollSuggestionResponse(BaseModel):
+    segments: list[BrollSegment]
+    processing_time_ms: float
+
+
+class DeleteRequest(BaseModel):
+    ids: list[str] = Field(..., min_length=1, max_length=100)
+
+
+class DeleteResponse(BaseModel):
+    deleted: int
+    failed: int
+    errors: list[str]

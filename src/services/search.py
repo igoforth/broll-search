@@ -36,15 +36,15 @@ async def search_scenes(
                 s.end_time - s.start_time as duration,
                 s.caption,
                 GREATEST(
-                    1 - (s.caption_embedding <=> :embedding::vector),
-                    1 - (s.siglip_embedding <=> :embedding::vector)
+                    1 - (s.caption_embedding <=> CAST(:embedding AS vector)),
+                    1 - (s.siglip_embedding <=> CAST(:embedding AS vector))
                 ) as similarity
             FROM scenes s
             JOIN videos v ON s.video_id = v.id
             WHERE s.processing_status = 'complete'
                 AND (
-                    1 - (s.caption_embedding <=> :embedding::vector) > :threshold
-                    OR 1 - (s.siglip_embedding <=> :embedding::vector) > :threshold
+                    1 - (s.caption_embedding <=> CAST(:embedding AS vector)) > :threshold
+                    OR 1 - (s.siglip_embedding <=> CAST(:embedding AS vector)) > :threshold
                 )
             ORDER BY similarity DESC
             LIMIT :limit
@@ -59,11 +59,11 @@ async def search_scenes(
                 s.end_time,
                 s.end_time - s.start_time as duration,
                 s.caption,
-                1 - (s.siglip_embedding <=> :embedding::vector) as similarity
+                1 - (s.siglip_embedding <=> CAST(:embedding AS vector)) as similarity
             FROM scenes s
             JOIN videos v ON s.video_id = v.id
             WHERE s.processing_status = 'complete'
-                AND 1 - (s.siglip_embedding <=> :embedding::vector) > :threshold
+                AND 1 - (s.siglip_embedding <=> CAST(:embedding AS vector)) > :threshold
             ORDER BY similarity DESC
             LIMIT :limit
         """)
