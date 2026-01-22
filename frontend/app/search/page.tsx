@@ -129,11 +129,13 @@ export default function SearchPage() {
               >
                 <input {...getInputProps()} />
                 {imagePreview ? (
-                  <div className="relative max-h-48 mx-auto">
-                    <img
+                  <div className="relative h-48 w-full">
+                    <NextImage
                       src={imagePreview}
                       alt="Query image"
-                      className="max-h-48 mx-auto rounded-lg"
+                      fill
+                      className="object-contain rounded-lg"
+                      unoptimized
                     />
                   </div>
                 ) : (
@@ -177,22 +179,23 @@ export default function SearchPage() {
       </Tabs>
 
       {search.data && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <p className="text-sm text-muted-foreground">
-              {results.length} results in {search.data.query_time_ms.toFixed(0)}ms
-            </p>
-          </div>
-
-          {results.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center justify-between">
+              <span>Results</span>
+              <span className="text-sm font-normal text-muted-foreground">
+                {results.length} results in {search.data.query_time_ms.toFixed(0)}ms
+              </span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {results.length === 0 ? (
+              <div className="py-12 text-center">
                 <p className="text-muted-foreground">No matching scenes found</p>
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-              {results.map((result) => (
+              </div>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+                {results.map((result) => (
                 <Card
                   key={result.scene_id}
                   className="overflow-hidden cursor-pointer hover:ring-2 hover:ring-primary transition-all"
@@ -226,9 +229,10 @@ export default function SearchPage() {
                   </CardContent>
                 </Card>
               ))}
-            </div>
-          )}
-        </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
       )}
 
       <Dialog

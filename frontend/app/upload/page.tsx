@@ -5,18 +5,19 @@ import { useDropzone } from "react-dropzone";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { useUploadVideo, useStartIngest } from "@/lib/hooks";
+import { useStartIngest } from "@/lib/hooks";
+import { uploadVideo } from "@/lib/api";
 import { Upload, File, CheckCircle, XCircle, Loader2 } from "lucide-react";
 
 interface UploadItem {
   file: File;
   status: "pending" | "uploading" | "success" | "error";
+  progress: number;
   error?: string;
 }
 
 export default function UploadPage() {
   const [uploads, setUploads] = useState<UploadItem[]>([]);
-  const uploadVideo = useUploadVideo();
   const startIngest = useStartIngest();
   const [isUploading, setIsUploading] = useState(false);
 
@@ -24,6 +25,7 @@ export default function UploadPage() {
     const newUploads = acceptedFiles.map((file) => ({
       file,
       status: "pending" as const,
+      progress: 0,
     }));
     setUploads((prev) => [...prev, ...newUploads]);
   }, []);
@@ -44,15 +46,21 @@ export default function UploadPage() {
 
       setUploads((prev) =>
         prev.map((u, idx) =>
-          idx === i ? { ...u, status: "uploading" } : u
+          idx === i ? { ...u, status: "uploading", progress: 0 } : u
         )
       );
 
       try {
-        await uploadVideo.mutateAsync(upload.file);
+        await uploadVideo(upload.file, (progress) => {
+          setUploads((prev) =>
+            prev.map((u, idx) =>
+              idx === i ? { ...u, progress } : u
+            )
+          );
+        });
         setUploads((prev) =>
           prev.map((u, idx) =>
-            idx === i ? { ...u, status: "success" } : u
+            idx === i ? { ...u, status: "success", progress: 100 } : u
           )
         );
       } catch (error) {
@@ -155,8 +163,11 @@ export default function UploadPage() {
                     <p className="text-sm text-muted-foreground">
                       {(upload.file.size / 1024 / 1024).toFixed(1)} MB
                     </p>
+                    {upload.status === "uploading" && (
+                      <Progress value={upload.progress} className="mt-2 h-2" />
+                    )}
                     {upload.error && (
-                      <p className="text-sm text-destructive">{upload.error}</p>
+                      <p className="text-sm text-destructive mt-1">{upload.error}</p>
                     )}
                   </div>
                   <div className="shrink-0">
@@ -166,7 +177,9 @@ export default function UploadPage() {
                       </span>
                     )}
                     {upload.status === "uploading" && (
-                      <Loader2 className="h-5 w-5 animate-spin text-primary" />
+                      <span className="text-sm text-muted-foreground">
+                        {upload.progress}%
+                      </span>
                     )}
                     {upload.status === "success" && (
                       <CheckCircle className="h-5 w-5 text-green-500" />

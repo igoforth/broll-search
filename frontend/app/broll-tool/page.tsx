@@ -62,7 +62,7 @@ export default function BrollToolPage() {
               placeholder="Paste your transcript here. Each sentence will be analyzed for B-roll suggestions..."
               value={transcript}
               onChange={(e) => setTranscript(e.target.value)}
-              className="min-h-[300px] resize-none"
+              className="min-h-75 resize-none"
             />
             <Button
               onClick={handleSubmit}
@@ -96,10 +96,10 @@ export default function BrollToolPage() {
             ) : segments.length === 0 ? (
               <div className="text-center py-12 text-muted-foreground">
                 <FileText className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                <p>Enter a transcript and click "Find B-Roll" to get suggestions</p>
+                <p>Enter a transcript and click &quot;Find B-Roll&quot; to get suggestions</p>
               </div>
             ) : (
-              <ScrollArea className="h-[400px] pr-4">
+              <ScrollArea className="h-100 pr-4">
                 <div className="space-y-6">
                   {segments.map((segment, index) => (
                     <div key={index}>

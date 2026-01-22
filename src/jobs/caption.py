@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from pathlib import Path
 from uuid import UUID
@@ -16,6 +17,10 @@ from src.services.transcription import transcribe_audio
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
+# Concurrent tasks limit (rate limiting handled by captioning service)
+# Higher value allows tasks to queue up for rate-limited API calls
+MAX_CONCURRENT_CAPTIONS = 10
+
 
 async def caption_scenes(
     job: Job,
@@ -23,6 +28,8 @@ async def caption_scenes(
     video_id: str | None = None,
 ) -> dict:
     results = {"scenes_captioned": 0, "errors": []}
+    processed = 0
+    lock = asyncio.Lock()
 
     async with async_session_factory() as session:
         stmt = select(Scene).where(
@@ -34,21 +41,27 @@ async def caption_scenes(
 
         result = await session.execute(stmt)
         scenes = list(result.scalars().all())
-
         total = len(scenes)
-        processed = 0
 
-        for scene in scenes:
-            try:
-                await process_scene_caption(session, scene)
-                results["scenes_captioned"] += 1
-            except Exception as e:
-                logger.exception(f"Error captioning scene {scene.id}")
-                results["errors"].append({"scene_id": str(scene.id), "error": str(e)})
+        semaphore = asyncio.Semaphore(MAX_CONCURRENT_CAPTIONS)
 
-            processed += 1
-            job.progress = processed / total if total > 0 else 1.0
+        async def process_with_semaphore(scene: Scene):
+            nonlocal processed
+            async with semaphore:
+                try:
+                    await process_scene_caption(session, scene)
+                    async with lock:
+                        results["scenes_captioned"] += 1
+                except Exception as e:
+                    logger.exception(f"Error captioning scene {scene.id}")
+                    async with lock:
+                        results["errors"].append({"scene_id": str(scene.id), "error": str(e)})
+                finally:
+                    async with lock:
+                        processed += 1
+                        job.progress = processed / total if total > 0 else 1.0
 
+        await asyncio.gather(*[process_with_semaphore(scene) for scene in scenes])
         await session.commit()
 
     return results

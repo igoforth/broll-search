@@ -52,11 +52,20 @@ export async function deleteVideos(ids: string[]): Promise<DeleteResponse> {
   return data;
 }
 
-export async function uploadVideo(file: File): Promise<{ filename: string; path: string }> {
+export async function uploadVideo(
+  file: File,
+  onProgress?: (progress: number) => void
+): Promise<{ filename: string; path: string }> {
   const formData = new FormData();
   formData.append("file", file);
   const { data } = await api.post("/videos/upload", formData, {
     headers: { "Content-Type": "multipart/form-data" },
+    onUploadProgress: (progressEvent) => {
+      if (onProgress && progressEvent.total) {
+        const percent = Math.round((progressEvent.loaded / progressEvent.total) * 100);
+        onProgress(percent);
+      }
+    },
   });
   return data;
 }

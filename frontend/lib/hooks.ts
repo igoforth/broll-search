@@ -46,16 +46,6 @@ export function useDeleteVideos() {
   });
 }
 
-export function useUploadVideo() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: api.uploadVideo,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["videos"] });
-    },
-  });
-}
-
 export function useScenes(params: {
   video_id?: string;
   processing_status?: string;
