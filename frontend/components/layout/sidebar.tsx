@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const navItems = [
+export const navItems = [
   { href: "/", label: "Dashboard", icon: Home },
   { href: "/videos", label: "Videos", icon: Film },
   { href: "/upload", label: "Upload", icon: Upload },
@@ -26,7 +26,7 @@ export function Sidebar() {
   const pathname = usePathname();
 
   return (
-    <aside className="flex h-full w-64 flex-col border-r bg-muted/30">
+    <aside className="hidden md:flex h-full w-64 flex-col border-r bg-muted/30">
       <div className="flex h-14 items-center border-b px-4">
         <FolderOpen className="mr-2 h-5 w-5" />
         <span className="font-semibold">B-Roll Search</span>

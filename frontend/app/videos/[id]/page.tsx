@@ -1,61 +1,61 @@
-"use client";
-
-import { use } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { notFound } from "next/navigation";
+import { cacheTag } from "next/cache";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { useVideo } from "@/lib/hooks";
+import { getVideo, getVideos } from "@/lib/api";
 import { getThumbnailUrl, getDownloadUrl } from "@/lib/api";
-import { ArrowLeft, Download, Loader2, Film, Clock, Layers } from "lucide-react";
+import { ArrowLeft, Download, Film, Clock, Layers } from "lucide-react";
 
-export default function VideoDetailPage({
+export async function generateStaticParams() {
+  try {
+    const videos = await getVideos(1000, 0);
+    if (videos.length === 0) {
+      return [{ id: "_" }];
+    }
+    return videos.map((video) => ({ id: video.id }));
+  } catch {
+    return [{ id: "_" }];
+  }
+}
+
+async function getCachedVideo(id: string) {
+  "use cache";
+  cacheTag("videos-list");
+  cacheTag(`video-${id}`);
+  try {
+    return await getVideo(id);
+  } catch {
+    return null;
+  }
+}
+
+function formatDuration(seconds: number | null) {
+  if (!seconds) return "Unknown";
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs.toString().padStart(2, "0")}`;
+}
+
+function formatTime(seconds: number) {
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs.toString().padStart(2, "0")}`;
+}
+
+export default async function VideoDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { id } = use(params);
-  const { data: video, isLoading, error } = useVideo(id);
+  const { id } = await params;
 
-  const formatDuration = (seconds: number | null) => {
-    if (!seconds) return "Unknown";
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, "0")}`;
-  };
-
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, "0")}`;
-  };
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-8 w-8 animate-spin" />
-      </div>
-    );
-  }
-
-  if (error || !video) {
-    return (
-      <div className="space-y-4">
-        <Button variant="ghost" asChild>
-          <Link href="/videos">
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Back to Videos
-          </Link>
-        </Button>
-        <Card>
-          <CardContent className="py-12 text-center">
-            <p className="text-muted-foreground">Video not found</p>
-          </CardContent>
-        </Card>
-      </div>
-    );
+  const video = await getCachedVideo(id);
+  if (!video) {
+    notFound();
   }
 
   return (
@@ -105,8 +105,8 @@ export default function VideoDetailPage({
                     video.status === "completed"
                       ? "default"
                       : video.status === "failed"
-                      ? "destructive"
-                      : "secondary"
+                        ? "destructive"
+                        : "secondary"
                   }
                 >
                   {video.status}
@@ -118,7 +118,9 @@ export default function VideoDetailPage({
                 <Separator />
                 <div>
                   <p className="text-sm text-muted-foreground">Error</p>
-                  <p className="text-sm text-destructive">{video.error_message}</p>
+                  <p className="text-sm text-destructive">
+                    {video.error_message}
+                  </p>
                 </div>
               </>
             )}
@@ -153,7 +155,8 @@ export default function VideoDetailPage({
                         unoptimized
                       />
                       <div className="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-2 py-1 rounded">
-                        {formatTime(scene.start_time)} - {formatTime(scene.end_time)}
+                        {formatTime(scene.start_time)} -{" "}
+                        {formatTime(scene.end_time)}
                       </div>
                     </div>
                     <div className="p-3">

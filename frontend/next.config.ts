@@ -38,16 +38,6 @@ const nextConfig: NextConfig = {
     viewTransition: true,
     useSkewCookie: true,
     useCache: true,
-      proxyClientMaxBodySize: "500mb",
-      proxyTimeout: 60,
-  },
-  async rewrites() {
-    return [
-      {
-        source: "/api/:path*",
-            destination: "http://localhost:8000/:path*",
-      },
-    ];
   },
 };
 

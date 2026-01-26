@@ -10,6 +10,11 @@ export interface Video {
   created_at: string;
 }
 
+export interface VideoList {
+  videos: Video[];
+  total: number;
+}
+
 export interface VideoDetail extends Omit<Video, "scene_count"> {
   error_message: string | null;
   scenes: Scene[];
@@ -33,11 +38,22 @@ export interface SceneList {
   total: number;
 }
 
+export interface JobResult {
+  total?: number;
+  videos_processed?: number;
+  scenes_created?: number;
+  scenes_transcribed?: number;
+  scenes_captioned?: number;
+  scenes_embedded?: number;
+  errors?: Array<{ scene_id?: string; path?: string; error: string }>;
+}
+
 export interface Job {
   job_id: string;
   type: string;
-  status: "queued" | "running" | "completed" | "failed";
+  status: "queued" | "running" | "completed" | "failed" | "cancelled";
   progress: number;
+  result: JobResult | null;
   started_at: string | null;
   completed_at: string | null;
   error: string | null;
@@ -76,13 +92,32 @@ export interface SearchResponse {
 }
 
 export interface BrollSegment {
+  segment_index: number;
   text: string;
   suggestions: SearchResult[];
+}
+
+export interface BrollSuggestionRequest {
+  transcript: string;
+  suggestions_per_segment?: number;
+  threshold?: number;
+  unique_scenes?: boolean;
 }
 
 export interface BrollSuggestionResponse {
   segments: BrollSegment[];
   processing_time_ms: number;
+  unique_mode: boolean;
+}
+
+export interface SearchRequest {
+  query_type: "text" | "image";
+  query?: string;
+  image_base64?: string;
+  limit?: number;
+  offset?: number;
+  threshold?: number;
+  exclude_scene_ids?: string[];
 }
 
 export interface HealthStatus {

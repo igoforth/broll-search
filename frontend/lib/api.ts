@@ -1,6 +1,7 @@
-import axios from "axios";
 import {
+  BrollSuggestionRequest,
   BrollSuggestionResponse,
+  SearchRequest,
   DeleteResponse,
   HealthStatus,
   Job,
@@ -11,63 +12,100 @@ import {
   Stats,
   Video,
   VideoDetail,
+  VideoList,
 } from "./types";
 
-const API_BASE = "/api";
+const isServer = typeof window === "undefined";
+const API_BASE = isServer
+  ? (process.env.API_URL || "http://localhost:8000")
+  : "/api";
 
-export const api = axios.create({
-  baseURL: API_BASE,
-  headers: {
+async function request<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const url = `${API_BASE}${path}`;
+  const headers: HeadersInit = {
     "Content-Type": "application/json",
-  },
-});
+    ...options.headers,
+  };
+
+  const response = await fetch(url, { ...options, headers });
+  if (!response.ok) {
+    const error = await response.text();
+    throw new Error(error || `Request failed: ${response.status}`);
+  }
+  return response.json();
+}
+
+function buildQuery(params: Record<string, unknown>): string {
+  const searchParams = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null) {
+      searchParams.set(key, String(value));
+    }
+  }
+  const query = searchParams.toString();
+  return query ? `?${query}` : "";
+}
 
 export async function getHealth(): Promise<HealthStatus> {
-  const { data } = await api.get("/health");
-  return data;
+  return request("/health");
 }
 
 export async function getStats(): Promise<Stats> {
-  const { data } = await api.get("/stats");
-  return data;
+  return request("/stats");
 }
 
 export async function getVideos(
-  limit = 50,
+  limit = 24,
   offset = 0
-): Promise<Video[]> {
-  const { data } = await api.get("/videos", {
-    params: { limit, offset },
-  });
-  return data;
+): Promise<VideoList> {
+  return request(`/videos${buildQuery({ limit, offset })}`);
 }
 
 export async function getVideo(videoId: string): Promise<VideoDetail> {
-  const { data } = await api.get(`/videos/${videoId}`);
-  return data;
+  return request(`/videos/${videoId}`);
 }
 
 export async function deleteVideos(ids: string[]): Promise<DeleteResponse> {
-  const { data } = await api.delete("/videos", { data: { ids } });
-  return data;
+  return request("/videos", {
+    method: "DELETE",
+    body: JSON.stringify({ ids }),
+  });
 }
 
 export async function uploadVideo(
   file: File,
   onProgress?: (progress: number) => void
 ): Promise<{ filename: string; path: string }> {
-  const formData = new FormData();
-  formData.append("file", file);
-  const { data } = await api.post("/videos/upload", formData, {
-    headers: { "Content-Type": "multipart/form-data" },
-    onUploadProgress: (progressEvent) => {
-      if (onProgress && progressEvent.total) {
-        const percent = Math.round((progressEvent.loaded / progressEvent.total) * 100);
-        onProgress(percent);
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_BASE}/videos/upload`);
+
+    if (onProgress) {
+      xhr.upload.addEventListener("progress", (event) => {
+        if (event.lengthComputable) {
+          const percent = Math.round((event.loaded / event.total) * 100);
+          onProgress(percent);
+        }
+      });
+    }
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(JSON.parse(xhr.responseText));
+      } else {
+        reject(new Error(xhr.responseText || `Upload failed: ${xhr.status}`));
       }
-    },
+    };
+
+    xhr.onerror = () => reject(new Error("Upload failed"));
+
+    const formData = new FormData();
+    formData.append("file", file);
+    xhr.send(formData);
   });
-  return data;
 }
 
 export async function getScenes(params: {
@@ -76,80 +114,74 @@ export async function getScenes(params: {
   limit?: number;
   offset?: number;
 }): Promise<SceneList> {
-  const { data } = await api.get("/scenes", { params });
-  return data;
+  return request(`/scenes${buildQuery(params)}`);
 }
 
 export async function getScene(sceneId: string): Promise<Scene> {
-  const { data } = await api.get(`/scenes/${sceneId}`);
-  return data;
+  return request(`/scenes/${sceneId}`);
 }
 
 export async function deleteScenes(ids: string[]): Promise<DeleteResponse> {
-  const { data } = await api.delete("/scenes", { data: { ids } });
-  return data;
+  return request("/scenes", {
+    method: "DELETE",
+    body: JSON.stringify({ ids }),
+  });
 }
 
 export async function getJobs(status?: string): Promise<JobList> {
-  const { data } = await api.get("/jobs", {
-    params: status ? { status } : undefined,
-  });
-  return data;
+  return request(`/jobs${buildQuery({ status })}`);
 }
 
 export async function getJob(jobId: string): Promise<Job> {
-  const { data } = await api.get(`/jobs/${jobId}`);
-  return data;
+  return request(`/jobs/${jobId}`);
 }
 
-export async function startIngest(params: {
+export async function createJob(params: {
+  type: "ingest" | "transcribe" | "caption" | "embed";
   filename_pattern?: string;
   force_reprocess?: boolean;
-}): Promise<{ job_id: string; status: string }> {
-  const { data } = await api.post("/jobs/ingest", params);
-  return data;
-}
-
-export async function startCaption(params: {
   batch_size?: number;
   video_id?: string;
-}): Promise<{ job_id: string; status: string }> {
-  const { data } = await api.post("/jobs/caption", params);
-  return data;
+}): Promise<{ job_id: string; status: string; type: string }> {
+  return request("/jobs", {
+    method: "POST",
+    body: JSON.stringify(params),
+  });
 }
 
-export async function startEmbed(params: {
-  batch_size?: number;
-  video_id?: string;
-}): Promise<{ job_id: string; status: string }> {
-  const { data } = await api.post("/jobs/embed", params);
-  return data;
+export async function cancelJob(jobId: string): Promise<{ job_id: string; status: string }> {
+  return request(`/jobs/${jobId}`, {
+    method: "DELETE",
+  });
 }
 
-export async function searchScenes(params: {
-  query_type: "text" | "image";
-  query?: string;
-  image_base64?: string;
-  limit?: number;
-  threshold?: number;
-}): Promise<SearchResponse> {
-  const { data } = await api.post("/search", params);
-  return data;
+export async function searchScenes(
+  params: SearchRequest
+): Promise<SearchResponse> {
+  return request("/search", {
+    method: "POST",
+    body: JSON.stringify(params),
+  });
 }
 
-export async function suggestBroll(params: {
-  transcript: string;
-  suggestions_per_segment?: number;
-  threshold?: number;
-}): Promise<BrollSuggestionResponse> {
-  const { data } = await api.post("/suggest-broll", params);
-  return data;
+export async function suggestBroll(
+  params: BrollSuggestionRequest
+): Promise<BrollSuggestionResponse> {
+  return request("/suggest-broll", {
+    method: "POST",
+    body: JSON.stringify(params),
+  });
 }
 
+// Asset URLs are always client-relative since they're rendered in HTML for browser fetch
 export function getThumbnailUrl(sceneId: string): string {
-  return `${API_BASE}/scenes/${sceneId}/thumbnail`;
+  return `/api/scenes/${sceneId}/thumbnail`;
 }
 
 export function getDownloadUrl(sceneId: string): string {
-  return `${API_BASE}/scenes/${sceneId}/download`;
+  return `/api/scenes/${sceneId}/download`;
+}
+
+export function getVideoThumbnailUrl(videoId: string): string {
+  return `/api/videos/${videoId}/thumbnail`;
 }

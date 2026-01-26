@@ -1,8 +1,8 @@
-"use client";
-
 import { useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import * as api from "./api";
+import type { SceneList, Stats, JobList, VideoList } from "./types";
 
 export function useHealth() {
   return useQuery({
@@ -12,18 +12,25 @@ export function useHealth() {
   });
 }
 
-export function useStats() {
+export function useStats(initialData?: Stats | null) {
   return useQuery({
     queryKey: ["stats"],
     queryFn: api.getStats,
+    initialData: initialData ?? undefined,
     refetchInterval: 5000,
   });
 }
 
-export function useVideos(limit = 50, offset = 0) {
+export function useVideos(
+  limit = 24,
+  offset = 0,
+  options?: { initialData?: VideoList }
+) {
   return useQuery({
     queryKey: ["videos", limit, offset],
     queryFn: () => api.getVideos(limit, offset),
+    initialData: options?.initialData,
+    refetchInterval: 5000,
   });
 }
 
@@ -39,22 +46,31 @@ export function useDeleteVideos() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: api.deleteVideos,
-    onSuccess: () => {
+    onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["videos"] });
       queryClient.invalidateQueries({ queryKey: ["stats"] });
+      toast.success(`Deleted ${data.deleted} video${data.deleted !== 1 ? "s" : ""}`);
+    },
+    onError: (error) => {
+      toast.error(`Failed to delete videos: ${error.message}`);
     },
   });
 }
 
-export function useScenes(params: {
-  video_id?: string;
-  processing_status?: string;
-  limit?: number;
-  offset?: number;
-}) {
+export function useScenes(
+  params: {
+    video_id?: string;
+    processing_status?: string;
+    limit?: number;
+    offset?: number;
+  },
+  options?: { initialData?: SceneList }
+) {
   return useQuery({
     queryKey: ["scenes", params],
     queryFn: () => api.getScenes(params),
+    initialData: options?.initialData,
+    refetchInterval: 5000,
   });
 }
 
@@ -70,18 +86,23 @@ export function useDeleteScenes() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: api.deleteScenes,
-    onSuccess: () => {
+    onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["scenes"] });
       queryClient.invalidateQueries({ queryKey: ["video"] });
       queryClient.invalidateQueries({ queryKey: ["stats"] });
+      toast.success(`Deleted ${data.deleted} scene${data.deleted !== 1 ? "s" : ""}`);
+    },
+    onError: (error) => {
+      toast.error(`Failed to delete scenes: ${error.message}`);
     },
   });
 }
 
-export function useJobs(status?: string) {
+export function useJobs(status?: string, initialData?: JobList | null) {
   return useQuery({
     queryKey: ["jobs", status],
     queryFn: () => api.getJobs(status),
+    initialData: initialData ?? undefined,
     refetchInterval: 2000,
   });
 }
@@ -93,7 +114,7 @@ export function useJob(jobId: string) {
     enabled: !!jobId,
     refetchInterval: (query) => {
       const data = query.state.data;
-      if (data?.status === "completed" || data?.status === "failed") {
+      if (data?.status === "completed" || data?.status === "failed" || data?.status === "cancelled") {
         return false;
       }
       return 1000;
@@ -101,34 +122,69 @@ export function useJob(jobId: string) {
   });
 }
 
-export function useStartIngest() {
+export function useCreateJob() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: api.startIngest,
-    onSuccess: () => {
+    mutationFn: api.createJob,
+    onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      toast.success(`Started ${data.type} job`);
+    },
+    onError: (error) => {
+      toast.error(`Failed to create job: ${error.message}`);
     },
   });
+}
+
+export function useCancelJob() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.cancelJob,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      toast.success("Job cancelled");
+    },
+    onError: (error) => {
+      toast.error(`Failed to cancel job: ${error.message}`);
+    },
+  });
+}
+
+// Convenience hooks for specific job types
+export function useStartIngest() {
+  const createJob = useCreateJob();
+  return {
+    ...createJob,
+    mutate: (params: { filename_pattern?: string; force_reprocess?: boolean } = {}) =>
+      createJob.mutate({ type: "ingest", ...params }),
+  };
+}
+
+export function useStartTranscribe() {
+  const createJob = useCreateJob();
+  return {
+    ...createJob,
+    mutate: (params: { batch_size?: number; video_id?: string } = {}) =>
+      createJob.mutate({ type: "transcribe", ...params }),
+  };
 }
 
 export function useStartCaption() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: api.startCaption,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["jobs"] });
-    },
-  });
+  const createJob = useCreateJob();
+  return {
+    ...createJob,
+    mutate: (params: { batch_size?: number; video_id?: string } = {}) =>
+      createJob.mutate({ type: "caption", ...params }),
+  };
 }
 
 export function useStartEmbed() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: api.startEmbed,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["jobs"] });
-    },
-  });
+  const createJob = useCreateJob();
+  return {
+    ...createJob,
+    mutate: (params: { batch_size?: number; video_id?: string } = {}) =>
+      createJob.mutate({ type: "embed", ...params }),
+  };
 }
 
 export function useSearch() {
@@ -142,6 +198,7 @@ export function useSuggestBroll() {
     mutationFn: api.suggestBroll,
   });
 }
+
 
 export function useSelection<T extends { id: string }>(items: T[] | undefined) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
