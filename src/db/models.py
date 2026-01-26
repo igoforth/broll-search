@@ -1,9 +1,10 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import ForeignKey, Index, String, Text, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from src.config import get_settings
@@ -11,6 +12,27 @@ from src.config import get_settings
 
 class Base(DeclarativeBase):
     pass
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    type: Mapped[str] = mapped_column(String(50), nullable=False)
+    status: Mapped[str] = mapped_column(String(50), default="queued")
+    progress: Mapped[float] = mapped_column(default=0.0)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column()
+    completed_at: Mapped[datetime | None] = mapped_column()
+
+    __table_args__ = (
+        Index("ix_jobs_status", "status"),
+        Index("ix_jobs_created_at", "created_at"),
+    )
 
 
 class Video(Base):
@@ -52,7 +74,7 @@ class Scene(Base):
     transcript: Mapped[str | None] = mapped_column(Text)  # Raw audio transcription
     caption: Mapped[str | None] = mapped_column(Text)  # Visual+audio-informed caption
     caption_embedding = mapped_column(Vector(get_settings().embedding_dim))
-    siglip_embedding = mapped_column(Vector(get_settings().embedding_dim))
+    image_embedding = mapped_column(Vector(get_settings().embedding_dim))
     processing_status: Mapped[str] = mapped_column(String(50), default="pending")
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
@@ -66,11 +88,11 @@ class Scene(Base):
         Index("ix_scenes_video_id", "video_id"),
         Index("ix_scenes_processing_status", "processing_status"),
         Index(
-            "ix_scenes_siglip_embedding",
-            "siglip_embedding",
+            "ix_scenes_image_embedding",
+            "image_embedding",
             postgresql_using="hnsw",
             postgresql_with={"m": 16, "ef_construction": 64},
-            postgresql_ops={"siglip_embedding": "vector_cosine_ops"},
+            postgresql_ops={"image_embedding": "vector_cosine_ops"},
         ),
         Index(
             "ix_scenes_caption_embedding",
