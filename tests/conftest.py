@@ -2,7 +2,7 @@
 
 import asyncio
 import uuid
-from datetime import datetime
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -13,8 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sess
 from sqlalchemy.pool import StaticPool
 
 from src.config import Settings
-from src.db.models import Base, Scene, Video
-from src.jobs.queue import Job, JobQueue, JobStatus
+from src.db.models import Base, Job, Scene, Video
+from src.jobs.queue import JobQueue
 
 
 # --- Settings Fixtures ---
@@ -31,8 +31,8 @@ def mock_settings() -> Settings:
     settings.output_path = Path("/tmp/test/output")
     settings.thumbnail_path = Path("/tmp/test/thumbnails")
     settings.caption_model = "test-model"
-    settings.siglip_model = "test-siglip"
-    settings.embedding_dim = 1152
+    settings.clip_model = "test-jina-clip"
+    settings.embedding_dim = 1024
     settings.scene_threshold = 27.0
     settings.keyframe_position = "middle"
     settings.delete_intermediates = True
@@ -78,11 +78,11 @@ async def mock_session_factory(mock_session):
 def mock_job() -> Job:
     """Create a mock job for testing."""
     return Job(
-        id=str(uuid.uuid4()),
+        id=uuid.uuid4(),
         type="test",
-        status=JobStatus.QUEUED,
+        status="queued",
         progress=0.0,
-        created_at=datetime.utcnow(),
+        created_at=datetime.now(UTC),
     )
 
 
@@ -125,8 +125,8 @@ def sample_scene(sample_video) -> Scene:
         scene_clip_path="/tmp/test/clip.mp4",
         scene_path="/tmp/test/scene.mp4",
         caption="test caption, outdoor, walking",
-        caption_embedding=[0.1] * 1152,
-        siglip_embedding=[0.1] * 1152,
+        caption_embedding=[0.1] * 1024,
+        image_embedding=[0.1] * 1024,
         processing_status="complete",
     )
 
@@ -138,37 +138,38 @@ def sample_scene(sample_video) -> Scene:
 def mock_embedding():
     """Create a normalized mock embedding vector."""
     import numpy as np
-    vec = np.random.randn(1152)
+    vec = np.random.randn(1024)
     vec = vec / np.linalg.norm(vec)
     return vec.tolist()
 
 
 @pytest.fixture
-def mock_siglip_model():
-    """Mock the SigLIP model and related components."""
-    import torch
+def mock_clip_model():
+    """Mock the Jina CLIP model."""
+    import numpy as np
 
     mock_model = MagicMock()
-    mock_processor = MagicMock()
-    mock_tokenizer = MagicMock()
 
-    # Mock model outputs
-    mock_output = MagicMock()
-    mock_output.__getitem__ = MagicMock(return_value=torch.randn(1152))
-    mock_model.get_image_features = MagicMock(return_value=mock_output)
-    mock_model.get_text_features = MagicMock(return_value=mock_output)
+    # Mock encode_image to return normalized 1024-dim vector
+    def mock_encode_image(images):
+        batch_size = len(images)
+        vecs = np.random.randn(batch_size, 1024)
+        vecs = vecs / np.linalg.norm(vecs, axis=1, keepdims=True)
+        return vecs
+
+    # Mock encode_text to return normalized 1024-dim vector
+    def mock_encode_text(texts):
+        batch_size = len(texts)
+        vecs = np.random.randn(batch_size, 1024)
+        vecs = vecs / np.linalg.norm(vecs, axis=1, keepdims=True)
+        return vecs
+
+    mock_model.encode_image = MagicMock(side_effect=mock_encode_image)
+    mock_model.encode_text = MagicMock(side_effect=mock_encode_text)
     mock_model.eval = MagicMock()
     mock_model.to = MagicMock(return_value=mock_model)
 
-    # Mock processor
-    mock_processor.return_value = {"pixel_values": torch.randn(1, 3, 384, 384)}
-    mock_processor.__call__ = MagicMock(return_value=MagicMock(to=MagicMock(return_value={})))
-
-    # Mock tokenizer
-    mock_tokenizer.return_value = MagicMock(to=MagicMock(return_value={}))
-    mock_tokenizer.__call__ = MagicMock(return_value=MagicMock(to=MagicMock(return_value={})))
-
-    return mock_model, mock_processor, mock_tokenizer
+    return mock_model
 
 
 # --- Video Processing Fixtures ---

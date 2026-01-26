@@ -179,7 +179,7 @@ class TestSearchScenes:
 
     @pytest.mark.asyncio
     async def test_text_search_uses_both_embeddings(self, mock_session, mock_embedding):
-        """Test that text search queries both caption and siglip embeddings."""
+        """Test that text search queries both caption and image embeddings."""
         with patch(
             "src.services.search.get_text_embedding",
             new_callable=AsyncMock,
@@ -199,12 +199,12 @@ class TestSearchScenes:
             call_args = mock_session.execute.call_args
             sql = str(call_args[0][0])
             assert "caption_embedding" in sql
-            assert "siglip_embedding" in sql
+            assert "image_embedding" in sql
             assert "GREATEST" in sql
 
     @pytest.mark.asyncio
-    async def test_image_search_uses_siglip_only(self, mock_session, mock_embedding):
-        """Test that image search only uses siglip embedding."""
+    async def test_image_search_uses_image_embedding_only(self, mock_session, mock_embedding):
+        """Test that image search only uses image embedding."""
         img = Image.new("RGB", (100, 100), color="green")
         buf = io.BytesIO()
         img.save(buf, format="JPEG")
@@ -225,10 +225,10 @@ class TestSearchScenes:
                 query_type="image",
             )
 
-            # Verify SQL uses siglip only
+            # Verify SQL uses image_embedding only
             call_args = mock_session.execute.call_args
             sql = str(call_args[0][0])
-            assert "siglip_embedding" in sql
+            assert "image_embedding" in sql
             # Should not use GREATEST for image search
             assert "GREATEST" not in sql
 

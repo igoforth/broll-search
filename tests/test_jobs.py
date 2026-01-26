@@ -6,8 +6,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from src.db.models import Scene, Video
-from src.jobs.queue import Job, JobStatus
+from src.db.models import Job, Scene, Video
+from src.jobs.queue import JobHandle
 from src.jobs.ingest import ingest_videos, process_video
 from src.jobs.caption import caption_scenes, process_scene_caption
 from src.jobs.embed import embed_keyframes
@@ -118,12 +118,12 @@ class TestIngestVideos:
             assert mock_job.progress == 1.0
 
     @pytest.mark.asyncio
-    async def test_ingest_searches_uppercase_pattern(
+    async def test_ingest_uses_exact_pattern(
         self, mock_job, mock_settings, mock_session
     ):
-        """Test that ingest also searches for uppercase pattern."""
+        """Test that ingest uses the exact pattern provided."""
         mock_settings.input_path = MagicMock()
-        mock_settings.input_path.glob.side_effect = [[], []]
+        mock_settings.input_path.glob.return_value = []
 
         mock_factory = MagicMock()
         mock_factory.return_value.__aenter__ = AsyncMock(return_value=mock_session)
@@ -135,11 +135,8 @@ class TestIngestVideos:
         ):
             await ingest_videos(mock_job, filename_pattern="*.mp4")
 
-            # Should have been called with both patterns
-            calls = mock_settings.input_path.glob.call_args_list
-            patterns = [c[0][0] for c in calls]
-            assert "*.mp4" in patterns
-            assert "*.MP4" in patterns
+            # Should be called once with the exact pattern
+            mock_settings.input_path.glob.assert_called_once_with("*.mp4")
 
 
 class TestProcessVideo:
@@ -374,7 +371,8 @@ class TestProcessSceneCaption:
             start_time=0.0,
             end_time=5.0,
             scene_clip_path=str(clip_path),
-            processing_status="clips_extracted",
+            transcript="Hello world",  # Already transcribed by transcribe job
+            processing_status="transcribed",
         )
 
         mock_settings.delete_intermediates = False
@@ -383,11 +381,6 @@ class TestProcessSceneCaption:
         with (
             patch("src.jobs.caption.settings", mock_settings),
             patch(
-                "src.jobs.caption.transcribe_audio",
-                new_callable=AsyncMock,
-                return_value="Hello world",
-            ),
-            patch(
                 "src.jobs.caption.generate_caption",
                 new_callable=AsyncMock,
                 return_value="person, walking, outdoor",
@@ -395,14 +388,13 @@ class TestProcessSceneCaption:
             patch(
                 "src.jobs.caption.get_text_embedding",
                 new_callable=AsyncMock,
-                return_value=[0.1] * 1152,
+                return_value=[0.1] * 1024,
             ),
         ):
             await process_scene_caption(mock_session, scene)
 
-            assert scene.transcript == "Hello world"
             assert scene.caption == "person, walking, outdoor"
-            assert scene.caption_embedding == [0.1] * 1152
+            assert scene.caption_embedding == [0.1] * 1024
             assert scene.processing_status == "captioned"
 
     @pytest.mark.asyncio
@@ -460,7 +452,8 @@ class TestProcessSceneCaption:
             start_time=0.0,
             end_time=5.0,
             scene_clip_path=str(clip_path),
-            processing_status="clips_extracted",
+            transcript="",  # Already transcribed
+            processing_status="transcribed",
         )
 
         mock_settings.delete_intermediates = True
@@ -469,11 +462,6 @@ class TestProcessSceneCaption:
         with (
             patch("src.jobs.caption.settings", mock_settings),
             patch(
-                "src.jobs.caption.transcribe_audio",
-                new_callable=AsyncMock,
-                return_value="",
-            ),
-            patch(
                 "src.jobs.caption.generate_caption",
                 new_callable=AsyncMock,
                 return_value="caption",
@@ -481,7 +469,7 @@ class TestProcessSceneCaption:
             patch(
                 "src.jobs.caption.get_text_embedding",
                 new_callable=AsyncMock,
-                return_value=[0.1] * 1152,
+                return_value=[0.1] * 1024,
             ),
         ):
             await process_scene_caption(mock_session, scene)
@@ -490,10 +478,10 @@ class TestProcessSceneCaption:
             assert scene.scene_clip_path is None
 
     @pytest.mark.asyncio
-    async def test_process_scene_caption_transcription_failure(
+    async def test_process_scene_caption_with_none_transcript(
         self, mock_session, mock_settings, tmp_path
     ):
-        """Test that transcription failure doesn't stop captioning."""
+        """Test that captioning works with None transcript."""
         clip_path = tmp_path / "clip.mp4"
         clip_path.touch()
 
@@ -504,7 +492,8 @@ class TestProcessSceneCaption:
             start_time=0.0,
             end_time=5.0,
             scene_clip_path=str(clip_path),
-            processing_status="clips_extracted",
+            transcript=None,  # No transcript available
+            processing_status="transcribed",
         )
 
         mock_settings.delete_intermediates = False
@@ -513,11 +502,6 @@ class TestProcessSceneCaption:
         with (
             patch("src.jobs.caption.settings", mock_settings),
             patch(
-                "src.jobs.caption.transcribe_audio",
-                new_callable=AsyncMock,
-                side_effect=Exception("Transcription failed"),
-            ),
-            patch(
                 "src.jobs.caption.generate_caption",
                 new_callable=AsyncMock,
                 return_value="caption",
@@ -525,12 +509,12 @@ class TestProcessSceneCaption:
             patch(
                 "src.jobs.caption.get_text_embedding",
                 new_callable=AsyncMock,
-                return_value=[0.1] * 1152,
+                return_value=[0.1] * 1024,
             ),
         ):
             await process_scene_caption(mock_session, scene)
 
-            # Should still caption successfully
+            # Should caption successfully even without transcript
             assert scene.transcript is None
             assert scene.caption == "caption"
 
@@ -585,13 +569,13 @@ class TestEmbedKeyframes:
             patch(
                 "src.jobs.embed.get_image_embedding",
                 new_callable=AsyncMock,
-                return_value=[0.1] * 1152,
+                return_value=[0.1] * 1024,
             ),
         ):
             result = await embed_keyframes(mock_job)
 
             assert result["scenes_embedded"] == 1
-            assert scene.siglip_embedding == [0.1] * 1152
+            assert scene.image_embedding == [0.1] * 1024
             assert scene.processing_status == "complete"
 
     @pytest.mark.asyncio

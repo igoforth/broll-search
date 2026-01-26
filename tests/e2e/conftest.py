@@ -211,16 +211,12 @@ def reset_embedding_cache():
 
     # Store original values
     orig_model = emb._model
-    orig_processor = emb._image_processor
-    orig_tokenizer = emb._tokenizer
     orig_device = emb._device
 
     yield
 
     # Restore (or clear if you want fresh state)
     emb._model = orig_model
-    emb._image_processor = orig_processor
-    emb._tokenizer = orig_tokenizer
     emb._device = orig_device
 
 

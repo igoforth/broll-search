@@ -1,4 +1,4 @@
-"""End-to-end tests for the SigLIP embedding service.
+"""End-to-end tests for the Jina CLIP embedding service.
 
 These tests actually load the model and generate real embeddings.
 They require significant memory and may be slow on first run (model download).
@@ -30,18 +30,16 @@ class TestEmbeddingModelLoading:
     """Tests for model loading and initialization."""
 
     def test_model_loads_successfully(self, reset_embedding_cache):
-        """Test that the SigLIP model loads without errors."""
-        model, processor, tokenizer, device = _get_model()
+        """Test that the Jina CLIP model loads without errors."""
+        model, device = _get_model()
 
         assert model is not None
-        assert processor is not None
-        assert tokenizer is not None
         assert device in ("cuda", "cpu")
 
     def test_model_caching_works(self, reset_embedding_cache):
         """Test that model is cached and reused."""
-        model1, _, _, _ = _get_model()
-        model2, _, _, _ = _get_model()
+        model1, _ = _get_model()
+        model2, _ = _get_model()
 
         assert model1 is model2  # Same object reference
 
@@ -241,7 +239,7 @@ class TestCrossModalSimilarity:
         sim_irrelevant = np.dot(img_emb, irrelevant_emb)
 
         # Relevant text should have higher similarity
-        # Note: CLIP/SigLIP models may not always get this right for synthetic images
+        # Note: Jina CLIP may not always get this right for synthetic images
         # but the embedding generation itself should work
         assert isinstance(sim_relevant, float)
         assert isinstance(sim_irrelevant, float)
