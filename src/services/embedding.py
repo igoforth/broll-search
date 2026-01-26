@@ -1,33 +1,35 @@
 import asyncio
-from functools import lru_cache
+import io
 from pathlib import Path
 
-import numpy as np
 import torch
 from PIL import Image
-from transformers import SiglipModel, SiglipImageProcessor, GemmaTokenizerFast
+from transformers import AutoModel
 
 from src.config import get_settings
 
 settings = get_settings()
 
 _model = None
-_image_processor = None
-_tokenizer = None
 _device = None
 
 
 def _get_model():
-    global _model, _image_processor, _tokenizer, _device
+    global _model, _device
 
     if _model is None:
         _device = "cuda" if torch.cuda.is_available() else "cpu"
-        _image_processor = SiglipImageProcessor.from_pretrained(settings.siglip_model)
-        _tokenizer = GemmaTokenizerFast.from_pretrained(settings.siglip_model)
-        _model = SiglipModel.from_pretrained(settings.siglip_model).to(_device)
+        dtype = torch.bfloat16 if _device == "cuda" else torch.float32
+        _model = AutoModel.from_pretrained(
+            settings.clip_model,
+            trust_remote_code=True,
+            torch_dtype=dtype,
+            device_map=None,
+            low_cpu_mem_usage=False,
+        ).to(_device)
         _model.eval()
 
-    return _model, _image_processor, _tokenizer, _device
+    return _model, _device
 
 
 async def get_image_embedding(image_path: Path) -> list[float]:
@@ -35,17 +37,12 @@ async def get_image_embedding(image_path: Path) -> list[float]:
 
 
 def _get_image_embedding_sync(image_path: Path) -> list[float]:
-    model, image_processor, tokenizer, device = _get_model()
+    model, device = _get_model()
 
     image = Image.open(image_path).convert("RGB")
-    inputs = image_processor(images=image, return_tensors="pt").to(device)
+    embedding = model.encode_image([image])
 
-    with torch.no_grad():
-        outputs = model.get_image_features(**inputs)
-
-    embedding = outputs[0].cpu().numpy()
-    embedding = embedding / np.linalg.norm(embedding)
-    return embedding.tolist()
+    return embedding[0].tolist()
 
 
 async def get_text_embedding(text: str) -> list[float]:
@@ -53,22 +50,26 @@ async def get_text_embedding(text: str) -> list[float]:
 
 
 def _get_text_embedding_sync(text: str) -> list[float]:
-    model, image_processor, tokenizer, device = _get_model()
+    model, device = _get_model()
 
-    inputs = tokenizer(
-        [text],
-        return_tensors="pt",
-        padding=True,
-        truncation=True,
-        max_length=64,
-    ).to(device)
+    embedding = model.encode_text([text])
 
-    with torch.no_grad():
-        outputs = model.get_text_features(**inputs)
+    return embedding[0].tolist()
 
-    embedding = outputs[0].cpu().numpy()
-    embedding = embedding / np.linalg.norm(embedding)
-    return embedding.tolist()
+
+async def batch_get_text_embeddings(texts: list[str]) -> list[list[float]]:
+    return await asyncio.to_thread(_batch_get_text_embeddings_sync, texts)
+
+
+def _batch_get_text_embeddings_sync(texts: list[str]) -> list[list[float]]:
+    if not texts:
+        return []
+
+    model, device = _get_model()
+
+    embeddings = model.encode_text(texts)
+
+    return [emb.tolist() for emb in embeddings]
 
 
 async def get_image_embedding_from_bytes(image_bytes: bytes) -> list[float]:
@@ -76,16 +77,9 @@ async def get_image_embedding_from_bytes(image_bytes: bytes) -> list[float]:
 
 
 def _get_image_embedding_from_bytes_sync(image_bytes: bytes) -> list[float]:
-    import io
-
-    model, image_processor, tokenizer, device = _get_model()
+    model, device = _get_model()
 
     image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    inputs = image_processor(images=image, return_tensors="pt").to(device)
+    embedding = model.encode_image([image])
 
-    with torch.no_grad():
-        outputs = model.get_image_features(**inputs)
-
-    embedding = outputs[0].cpu().numpy()
-    embedding = embedding / np.linalg.norm(embedding)
-    return embedding.tolist()
+    return embedding[0].tolist()

@@ -25,14 +25,14 @@ class Settings(BaseSettings):
     thumbnail_path: Path = Path("./data/thumbnails")
 
     # Model config
-    caption_model: str = "allenai/molmo-2-0829-8b"
-    siglip_model: str = "google/siglip2-so400m-patch14-384"
-    embedding_dim: int = 768
+    caption_model: str = "tollea1234/Molmo2-8B-FP8"
+    clip_model: str = "jinaai/jina-clip-v2"
+    embedding_dim: int = 1024
 
     # Processing
     scene_threshold: float = 27.0
     keyframe_position: Literal["start", "middle", "end"] = "middle"
-    delete_intermediates: bool = True
+    delete_intermediates: bool = False
     max_concurrent_jobs: int = 4
 
 
