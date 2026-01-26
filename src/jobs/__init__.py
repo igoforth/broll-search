@@ -1,3 +1,3 @@
-from src.jobs.queue import Job, JobQueue, JobStatus, job_queue
+from src.jobs.queue import JobHandle, JobQueue, job_queue
 
-__all__ = ["Job", "JobQueue", "JobStatus", "job_queue"]
+__all__ = ["JobHandle", "JobQueue", "job_queue"]

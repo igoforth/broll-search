@@ -40,19 +40,33 @@ def _get_model():
     global _model, _processor, _device
 
     if _model is None:
-        # Use CPU to avoid GPU memory contention with SigLIP
-        _device = "cpu"
+        _device = "cuda" if torch.cuda.is_available() else "cpu"
+        dtype = torch.bfloat16 if _device == "cuda" else torch.float32
 
-        logger.info(f"Loading Voxtral model on {_device}")
+        logger.info(f"Loading Voxtral model on {_device} with {dtype}")
         _processor = VoxtralProcessor.from_pretrained(VOXTRAL_REPO)
         _model = VoxtralForConditionalGeneration.from_pretrained(
             VOXTRAL_REPO,
-            dtype=torch.float32,
+            dtype=dtype,
             device_map=_device,
         )
         logger.info("Voxtral model loaded")
 
     return _model, _processor, _device
+
+
+def unload_model() -> None:
+    """Unload the Voxtral model to free GPU memory."""
+    global _model, _processor, _device
+    if _model is not None:
+        logger.info("Unloading Voxtral model")
+        del _model
+        _model = None
+        _processor = None
+        _device = None
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        logger.info("Voxtral model unloaded")
 
 
 async def transcribe_audio(audio_path: Path, language: str = "en") -> str:
@@ -63,14 +77,16 @@ async def transcribe_audio(audio_path: Path, language: str = "en") -> str:
 def _transcribe_audio_sync(audio_path: Path, language: str = "en") -> str:
     model, processor, device = _get_model()
 
+    if not processor or not device:
+        raise TypeError("Processor or device not found for audio transcription")
+
     # Extract audio to temp wav file if it's a video
     suffix = audio_path.suffix.lower()
     if suffix in (".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi"):
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
             tmp_path = Path(tmp.name)
         if not _extract_audio(audio_path, tmp_path):
-            logger.warning(f"Failed to extract audio from {audio_path}")
-            return ""
+            raise TypeError(f"Failed to extract audio from {audio_path}")
         audio_file = tmp_path
     else:
         audio_file = audio_path
@@ -92,7 +108,10 @@ def _transcribe_audio_sync(audio_path: Path, language: str = "en") -> str:
             skip_special_tokens=True,
         )
 
-        return decoded[0].strip() if decoded else ""
+        if not decoded:
+            raise TypeError("Failed to decode transcription output")
+
+        return decoded[0].strip()
     finally:
         if tmp_path and tmp_path.exists():
             tmp_path.unlink()
