@@ -1,35 +1,36 @@
-import base64
 import json
 import logging
+import os
 from pathlib import Path
 
-import httpx
 from aiolimiter import AsyncLimiter
 from openai import AsyncOpenAI
+
+# Disable torch.compile before importing torch
+os.environ["TORCH_COMPILE_DISABLE"] = "1"
+os.environ["TORCHDYNAMO_DISABLE"] = "1"
+
+import torch
+
+# Also disable dynamo at runtime
+torch._dynamo.config.suppress_errors = True
+torch._dynamo.config.disable = True
+
+from transformers import AutoModelForImageTextToText, AutoProcessor
 
 from src.config import get_settings
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-# Rate limiters for OpenRouter API
-# Free models (:free suffix): 20 requests per minute
-# Paid models: higher limits, using 60 RPM as safe default
-_free_model_limiter = AsyncLimiter(20, 60)  # 20 requests per 60 seconds
-_paid_model_limiter = AsyncLimiter(60, 60)  # 60 requests per 60 seconds
+# Global model cache
+_processor: AutoProcessor | None = None
+_model: AutoModelForImageTextToText | None = None
 
-ORIG_PROMPT = """Describe this video clip in one detailed sentence. \
-           Focus on: who is visible, what actions they perform, \
-           the setting, and any notable movement or changes. \
-           Do not speculate about narrative context."""
-ORIG_PROMPT_WITH_AUDIO = """Describe this video clip in one detailed sentence. \
-           Focus on: who is visible, what actions they perform, \
-           the setting, and any notable movement or changes. \
-           Do not speculate about narrative context."""
-MOLMO_PROMPT = "Describe what you see: subjects, actions, setting, mood."
-MOLMO_PROMPT_WITH_AUDIO = """Describe what you see: subjects, actions, setting, mood.
-Audio: "{transcript}" """
+# Rate limiter for OpenRouter API (free models: 20 RPM)
+_free_model_limiter = AsyncLimiter(20, 60)
 
+# Normalize model for tag extraction
 NORMALIZE_MODEL = "tngtech/tng-r1t-chimera:free"
 NORMALIZE_PROMPT = "Extract keywords/tags from the video description. Return 5-15 short tags (1-3 words each)."
 
@@ -46,71 +47,109 @@ def _get_openai_client() -> AsyncOpenAI:
     return _openai_client
 
 
-def _get_media_type(video_path: Path) -> str:
-    suffix = video_path.suffix.lower()
-    if suffix in (".mp4", ".m4v"):
-        return "video/mp4"
-    elif suffix in (".webm",):
-        return "video/webm"
-    elif suffix in (".mov",):
-        return "video/quicktime"
-    return "video/mp4"
+CAPTION_PROMPT = """Describe this video clip in one detailed sentence. \
+Focus on: who is visible, what actions they perform, \
+the setting, and any notable movement or changes. \
+Do not speculate about narrative context."""
+
+CAPTION_PROMPT_WITH_AUDIO = """Describe this video clip in one detailed sentence. \
+Focus on: who is visible, what actions they perform, \
+the setting, and any notable movement or changes. \
+Do not speculate about narrative context.
+Audio transcript: "{transcript}" """
+
+def _load_model() -> tuple[AutoProcessor, AutoModelForImageTextToText]:
+    """Load and cache the Molmo 2 model."""
+    global _processor, _model
+
+    if _processor is None or _model is None:
+        logger.info(f"Loading caption model: {settings.caption_model}")
+
+        _processor = AutoProcessor.from_pretrained(
+            settings.caption_model,
+            trust_remote_code=True,
+            dtype="auto",
+            device_map="auto"
+        )
+
+        # Load directly to GPU with explicit dtype
+        _model = AutoModelForImageTextToText.from_pretrained(
+            settings.caption_model,
+            trust_remote_code=True,
+            # device_map="cuda:0",
+            # torch_dtype=torch.bfloat16,
+            dtype="auto",
+            device_map="auto"
+        )
+
+        logger.info("Caption model loaded")
+
+    return _processor, _model
 
 
-def _get_limiter_for_model(model: str) -> AsyncLimiter:
-    """Return appropriate rate limiter based on model type."""
-    if model.endswith(":free"):
-        return _free_model_limiter
-    return _paid_model_limiter
+def unload_model() -> None:
+    """Unload the model to free GPU memory."""
+    global _processor, _model
+    if _model is not None:
+        del _model
+        _model = None
+    if _processor is not None:
+        del _processor
+        _processor = None
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    logger.info("Caption model unloaded")
 
 
 async def generate_caption(video_path: Path, transcript: str | None = None) -> str:
-    """Generate a caption for a video clip using two-stage AI process."""
-    with open(video_path, "rb") as f:
-        video_data = base64.b64encode(f.read()).decode("utf-8")
+    """Generate a caption for a video clip using local Molmo 2 model."""
+    processor, model = _load_model()
 
-    media_type = _get_media_type(video_path)
-
-    if transcript:
-        molmo_prompt = MOLMO_PROMPT_WITH_AUDIO.format(transcript=transcript)
+    # Build prompt with optional transcript
+    if transcript and transcript.strip():
+        prompt = CAPTION_PROMPT_WITH_AUDIO.format(transcript=transcript.strip())
     else:
-        molmo_prompt = ORIG_PROMPT
+        prompt = CAPTION_PROMPT
 
-    # Stage 1: Get verbose description from caption model
-    caption_limiter = _get_limiter_for_model(settings.caption_model)
-    async with caption_limiter:
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            response = await client.post(
-                "https://openrouter.ai/api/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {settings.openrouter_api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": settings.caption_model,
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": [
-                                {"type": "text", "text": molmo_prompt},
-                                {
-                                    "type": "video_url",
-                                    "video_url": {
-                                        "url": f"data:{media_type};base64,{video_data}"
-                                    },
-                                },
-                            ],
-                        },
-                    ],
-                    "max_tokens": 200,
-                },
-            )
-            response.raise_for_status()
-            description = response.json()["choices"][0]["message"]["content"].strip()
+    # Build message with video
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                dict(type= "text", text=prompt),
+                dict(type= "video", video=str(video_path)),
+            ],
+        }
+    ]
 
-    # Stage 2: Extract structured tags using normalize model (free tier)
-    normalize_limiter = _get_limiter_for_model(NORMALIZE_MODEL)
-    async with normalize_limiter:
+    # Process inputs
+    inputs = processor.apply_chat_template(
+        messages,
+        tokenize=True,
+        add_generation_prompt=True,
+        return_tensors="pt",
+        return_dict=True,
+    )
+    inputs = {k: v.to(model.device) for k, v in inputs.items()}
+
+    # Generate description
+    with torch.inference_mode():
+        generated_ids = model.generate(**inputs, max_new_tokens=256)
+
+    generated_tokens = generated_ids[0, inputs["input_ids"].size(1) :]
+    description = processor.tokenizer.decode(generated_tokens, skip_special_tokens=True)
+
+    logger.debug(f"Generated description: {description}")
+
+    # Extract tags from description using normalize model (OpenRouter)
+    tags = await _extract_tags(description)
+
+    return tags
+
+
+async def _extract_tags(description: str) -> str:
+    """Extract keyword tags from description using OpenRouter normalize model."""
+    async with _free_model_limiter:
         client = _get_openai_client()
         completion = await client.chat.completions.create(
             model=NORMALIZE_MODEL,

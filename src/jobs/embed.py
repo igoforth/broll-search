@@ -7,7 +7,7 @@ from sqlalchemy import select
 from src.config import get_settings
 from src.db.models import Scene
 from src.db.session import async_session_factory
-from src.jobs.queue import Job
+from src.jobs.queue import JobHandle
 from src.services.embedding import get_image_embedding
 
 logger = logging.getLogger(__name__)
@@ -15,22 +15,24 @@ settings = get_settings()
 
 
 async def embed_keyframes(
-    job: Job,
-    batch_size: int = 100,
+    job: JobHandle,
+    batch_size: int | None = None,
     video_id: str | None = None,
 ) -> dict:
-    results = {"scenes_embedded": 0, "errors": []}
+    results = {"scenes_embedded": 0, "total": 0, "errors": []}
 
     async with async_session_factory() as session:
         stmt = select(Scene).where(Scene.processing_status == "captioned")
         if video_id:
             stmt = stmt.where(Scene.video_id == UUID(video_id))
-        stmt = stmt.limit(batch_size)
+        if batch_size:
+            stmt = stmt.limit(batch_size)
 
         result = await session.execute(stmt)
         scenes = list(result.scalars().all())
 
         total = len(scenes)
+        results["total"] = total
         processed = 0
 
         for scene in scenes:
@@ -43,7 +45,7 @@ async def embed_keyframes(
                     raise FileNotFoundError(f"Keyframe not found: {keyframe_path}")
 
                 embedding = await get_image_embedding(keyframe_path)
-                scene.siglip_embedding = embedding
+                scene.image_embedding = embedding
                 scene.processing_status = "complete"
                 results["scenes_embedded"] += 1
 

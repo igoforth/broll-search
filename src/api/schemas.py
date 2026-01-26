@@ -1,22 +1,16 @@
 from datetime import datetime
 from typing import Literal
-from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 
-class IngestRequest(BaseModel):
-    filename_pattern: str = "*.mp4"
+class JobRequest(BaseModel):
+    type: Literal["ingest", "transcribe", "caption", "embed"]
+    # ingest options
+    filename_pattern: str | None = None
     force_reprocess: bool = False
-
-
-class CaptionRequest(BaseModel):
-    batch_size: int = Field(default=50, ge=1, le=500)
-    video_id: str | None = None
-
-
-class EmbedRequest(BaseModel):
-    batch_size: int = Field(default=100, ge=1, le=500)
+    # transcribe/caption/embed options
+    batch_size: int | None = Field(default=None, ge=1)
     video_id: str | None = None
 
 
@@ -31,6 +25,7 @@ class JobStatusResponse(BaseModel):
     type: str
     status: str
     progress: float
+    result: dict | None
     started_at: datetime | None
     completed_at: datetime | None
     error: str | None
@@ -41,7 +36,9 @@ class SearchRequest(BaseModel):
     query: str | None = None
     image_base64: str | None = None
     limit: int = Field(default=20, ge=1, le=100)
-    threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+    offset: int = Field(default=0, ge=0)
+    threshold: float = Field(default=0.2, ge=0.0, le=1.0)
+    exclude_scene_ids: list[str] = Field(default_factory=list)
 
 
 class SearchResult(BaseModel):
@@ -87,6 +84,11 @@ class VideoResponse(BaseModel):
     created_at: datetime
 
 
+class VideoListResponse(BaseModel):
+    videos: list[VideoResponse]
+    total: int
+
+
 class HealthResponse(BaseModel):
     status: str
     database: str
@@ -126,6 +128,7 @@ class StatsResponse(BaseModel):
 
 
 class BrollSegment(BaseModel):
+    segment_index: int
     text: str
     suggestions: list[SearchResult]
 
@@ -133,12 +136,16 @@ class BrollSegment(BaseModel):
 class BrollSuggestionRequest(BaseModel):
     transcript: str
     suggestions_per_segment: int = Field(default=5, ge=1, le=20)
-    threshold: float = Field(default=0.3, ge=0.0, le=1.0)
+    threshold: float = Field(default=0.2, ge=0.0, le=1.0)
+    unique_scenes: bool = Field(default=False)
 
 
 class BrollSuggestionResponse(BaseModel):
     segments: list[BrollSegment]
     processing_time_ms: float
+    unique_mode: bool = False
+
+
 
 
 class DeleteRequest(BaseModel):

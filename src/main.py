@@ -1,12 +1,23 @@
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.api.routes import router
+
+logging.basicConfig(
+    level=logging.DEBUG,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+)
+logger = logging.getLogger(__name__)
 from src.config import get_settings
 from src.jobs import queue as job_queue_module
 from src.jobs.queue import JobQueue
+from src.jobs.ingest import ingest_videos
+from src.jobs.transcribe import transcribe_scenes
+from src.jobs.caption import caption_scenes
+from src.jobs.embed import embed_keyframes
 
 settings = get_settings()
 
@@ -19,6 +30,10 @@ async def lifespan(app: FastAPI):
     settings.thumbnail_path.mkdir(parents=True, exist_ok=True)
 
     job_queue_module.job_queue = JobQueue()
+    job_queue_module.job_queue.register_handler("ingest", ingest_videos)
+    job_queue_module.job_queue.register_handler("transcribe", transcribe_scenes)
+    job_queue_module.job_queue.register_handler("caption", caption_scenes)
+    job_queue_module.job_queue.register_handler("embed", embed_keyframes)
     await job_queue_module.job_queue.start()
 
     yield

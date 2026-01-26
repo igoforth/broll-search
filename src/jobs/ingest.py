@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.config import get_settings
 from src.db.models import Scene, Video
 from src.db.session import async_session_factory
-from src.jobs.queue import Job
+from src.jobs.queue import JobHandle
 from src.services.scene_detect import detect_scenes
 from src.services.video import extract_keyframe, extract_scene_clip, get_video_metadata
 
@@ -16,18 +16,26 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
+SUPPORTED_EXTENSIONS = (".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm")
+
+
 async def ingest_videos(
-    job: Job,
-    filename_pattern: str = "*.mp4",
+    job: JobHandle,
+    filename_pattern: str | None = None,
     force_reprocess: bool = False,
 ) -> dict:
     input_path = settings.input_path
-    video_files = list(input_path.glob(filename_pattern))
-    video_files.extend(input_path.glob(filename_pattern.replace(".mp4", ".MP4")))
+    if filename_pattern:
+        video_files = list(input_path.glob(filename_pattern))
+    else:
+        video_files = [
+            f for f in input_path.iterdir()
+            if f.is_file() and f.suffix.lower() in SUPPORTED_EXTENSIONS
+        ]
 
     total = len(video_files)
     processed = 0
-    results = {"videos_processed": 0, "scenes_created": 0, "errors": []}
+    results = {"videos_processed": 0, "total": total, "scenes_created": 0, "errors": []}
 
     async with async_session_factory() as session:
         for video_path in video_files:
