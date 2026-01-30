@@ -4,6 +4,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from src.config import get_settings
 from src.db.models import Scene, Video
@@ -16,70 +17,68 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
-SUPPORTED_EXTENSIONS = (".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm")
-
-
 async def ingest_videos(
     job: JobHandle,
-    filename_pattern: str | None = None,
+    video_id: str | None = None,
     force_reprocess: bool = False,
 ) -> dict:
-    input_path = settings.input_path
-    if filename_pattern:
-        video_files = list(input_path.glob(filename_pattern))
-    else:
-        video_files = [
-            f for f in input_path.iterdir()
-            if f.is_file() and f.suffix.lower() in SUPPORTED_EXTENSIONS
-        ]
+    async with async_session_factory() as session:
+        stmt = select(Video).options(selectinload(Video.scenes))
 
-    total = len(video_files)
-    processed = 0
+        if video_id:
+            stmt = stmt.where(Video.id == UUID(video_id))
+        elif force_reprocess:
+            stmt = stmt.where(Video.status.in_(["pending", "completed", "failed"]))
+        else:
+            stmt = stmt.where(Video.status == "pending")
+
+        result = await session.execute(stmt)
+        videos = list(result.scalars())
+
+    total = len(videos)
     results = {"videos_processed": 0, "total": total, "scenes_created": 0, "errors": []}
+    job.result = results
 
     async with async_session_factory() as session:
-        for video_path in video_files:
+        for idx, video in enumerate(videos):
+            video = await session.merge(video)
             try:
-                scene_count = await process_video(session, video_path, force_reprocess)
+                scene_count = await process_video(session, video, force_reprocess)
                 if scene_count is not None:
                     results["videos_processed"] += 1
                     results["scenes_created"] += scene_count
-            except Exception as e:
-                logger.exception(f"Error processing {video_path}")
-                results["errors"].append({"path": str(video_path), "error": str(e)})
+            except Exception:
+                logger.exception(f"Error processing {video.filename}")
+                results["errors"].append({"path": video.path, "error": str(video.error_message)})
 
-            processed += 1
-            job.progress = processed / total if total > 0 else 1.0
+            job.result = results
+            job.progress = (idx + 1) / total if total > 0 else 1.0
 
     return results
 
 
 async def process_video(
     session: AsyncSession,
-    video_path: Path,
+    video: Video,
     force_reprocess: bool = False,
 ) -> int | None:
-    stmt = select(Video).where(Video.path == str(video_path))
-    result = await session.execute(stmt)
-    existing = result.scalar_one_or_none()
+    video_path = Path(video.path)
 
-    if existing and not force_reprocess:
-        if existing.status == "completed":
-            logger.info(f"Skipping already processed video: {video_path}")
-            return None
-        video = existing
-    else:
-        if existing:
-            await session.delete(existing)
-            await session.flush()
+    if not force_reprocess and video.status == "completed":
+        logger.info(f"Skipping already processed video: {video.filename}")
+        return None
 
-        video = Video(
-            path=str(video_path),
-            filename=video_path.name,
-            status="processing",
-        )
-        session.add(video)
+    if force_reprocess and video.scenes:
+        for scene in video.scenes:
+            if scene.keyframe_path:
+                Path(scene.keyframe_path).unlink(missing_ok=True)
+            if scene.scene_path:
+                Path(scene.scene_path).unlink(missing_ok=True)
+            await session.delete(scene)
         await session.flush()
+
+    video.status = "processing"
+    await session.flush()
 
     try:
         metadata = await get_video_metadata(video_path)
@@ -108,27 +107,15 @@ async def process_video(
             )
             scene.keyframe_path = str(keyframe_path) if keyframe_path else None
 
-            # Extract intermediate clip for Molmo captioning
-            intermediate_clip_path = await extract_scene_clip(
+            clip_path = await extract_scene_clip(
                 video_path,
                 start_time,
                 end_time,
                 video.id,
                 idx,
-                intermediate=True,
+                frame_rate=metadata["frame_rate"],
             )
-            scene.scene_clip_path = str(intermediate_clip_path) if intermediate_clip_path else None
-
-            # Extract final clip for download
-            final_clip_path = await extract_scene_clip(
-                video_path,
-                start_time,
-                end_time,
-                video.id,
-                idx,
-                intermediate=False,
-            )
-            scene.scene_path = str(final_clip_path) if final_clip_path else None
+            scene.scene_path = str(clip_path) if clip_path else None
 
             scene.processing_status = "clips_extracted"
             session.add(scene)

@@ -2,7 +2,7 @@ import logging
 import time
 from pathlib import Path
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import aiofiles
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
@@ -41,6 +41,7 @@ from src.jobs import queue as job_queue_module
 from src.jobs.caption import caption_scenes
 from src.jobs.embed import embed_keyframes
 from src.jobs.ingest import ingest_videos
+from src.jobs.queue import JobQueue
 from src.jobs.transcribe import transcribe_scenes
 from src.services.search import search_scenes
 from src.services.transcript import segment_transcript
@@ -52,6 +53,12 @@ settings = get_settings()
 router = APIRouter()
 
 
+def _get_job_queue() -> JobQueue:
+    if job_queue_module.job_queue is None:
+        raise RuntimeError("Job queue not initialized")
+    return job_queue_module.job_queue
+
+
 @router.get("/health", response_model=HealthResponse)
 async def health_check(session: Annotated[AsyncSession, Depends(get_session)]):
     try:
@@ -61,9 +68,7 @@ async def health_check(session: Annotated[AsyncSession, Depends(get_session)]):
         db_status = "error"
 
     queued = (
-        await session.execute(
-            select(func.count(Job.id)).where(Job.status == "queued")
-        )
+        await session.execute(select(func.count(Job.id)).where(Job.status == "queued"))
     ).scalar() or 0
 
     return HealthResponse(
@@ -76,20 +81,32 @@ async def health_check(session: Annotated[AsyncSession, Depends(get_session)]):
 @router.post("/jobs", response_model=JobResponse)
 async def create_job(request: JobRequest):
     handlers = {
-        "ingest": (ingest_videos, {"filename_pattern": request.filename_pattern, "force_reprocess": request.force_reprocess}),
-        "transcribe": (transcribe_scenes, {"batch_size": request.batch_size, "video_id": request.video_id}),
-        "caption": (caption_scenes, {"batch_size": request.batch_size, "video_id": request.video_id}),
-        "embed": (embed_keyframes, {"batch_size": request.batch_size, "video_id": request.video_id}),
+        "ingest": (
+            ingest_videos,
+            {"video_id": request.video_id, "force_reprocess": request.force_reprocess},
+        ),
+        "transcribe": (
+            transcribe_scenes,
+            {"batch_size": request.batch_size, "video_id": request.video_id},
+        ),
+        "caption": (
+            caption_scenes,
+            {"batch_size": request.batch_size, "video_id": request.video_id},
+        ),
+        "embed": (
+            embed_keyframes,
+            {"batch_size": request.batch_size, "video_id": request.video_id},
+        ),
     }
 
     handler, kwargs = handlers[request.type]
-    job = await job_queue_module.job_queue.enqueue(request.type, handler, **kwargs)
+    job = await _get_job_queue().enqueue(request.type, handler, **kwargs)
     return JobResponse(job_id=str(job.id), status=job.status, type=job.type)
 
 
 @router.get("/jobs/{job_id}", response_model=JobStatusResponse)
 async def get_job_status(job_id: str):
-    job = await job_queue_module.job_queue.get(job_id)
+    job = await _get_job_queue().get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
 
@@ -107,7 +124,7 @@ async def get_job_status(job_id: str):
 
 @router.delete("/jobs/{job_id}", response_model=JobStatusResponse)
 async def cancel_job(job_id: str):
-    job = await job_queue_module.job_queue.cancel(job_id)
+    job = await _get_job_queue().cancel(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
 
@@ -136,9 +153,7 @@ async def search(
         query = request.query
     else:
         if not request.image_base64:
-            raise HTTPException(
-                status_code=400, detail="image_base64 is required for image search"
-            )
+            raise HTTPException(status_code=400, detail="image_base64 is required for image search")
         query = request.image_base64
 
     results, total = await search_scenes(
@@ -231,7 +246,7 @@ async def download_scene(
 
     return FileResponse(
         path,
-        media_type="video/mp4",
+        media_type="video/webm",
         filename=path.name,
     )
 
@@ -278,64 +293,41 @@ async def list_videos(
 
 
 @router.post("/videos/upload")
-async def upload_video(file: UploadFile):
-    logger.info(f"Upload started: filename={file.filename}, content_type={file.content_type}")
-
+async def upload_video(
+    file: UploadFile,
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
     if not file.filename:
-        logger.warning("Upload rejected: no filename")
         raise HTTPException(status_code=400, detail="No filename provided")
 
-    if not file.filename.lower().endswith((".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm")):
-        logger.warning(f"Upload rejected: unsupported format for {file.filename}")
+    ext = Path(file.filename).suffix.lower()
+    if ext not in (".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm"):
         raise HTTPException(status_code=400, detail="Unsupported video format")
 
     settings.input_path.mkdir(parents=True, exist_ok=True)
 
-    dest_path = settings.input_path / file.filename
-    if dest_path.exists():
-        logger.warning(f"Upload rejected: file already exists at {dest_path}")
-        raise HTTPException(status_code=409, detail="File already exists")
-
-    logger.info(f"Writing upload to {dest_path}")
-    bytes_written = 0
-    chunk_count = 0
+    disk_name = f"{uuid4()}{ext}"
+    dest_path = settings.input_path / disk_name
 
     try:
         async with aiofiles.open(dest_path, "wb") as f:
-            logger.debug("File opened for writing")
-            while True:
-                logger.debug(f"Reading chunk {chunk_count + 1}...")
-                try:
-                    chunk = await file.read(1024 * 1024)
-                except Exception as e:
-                    logger.error(f"Error reading chunk {chunk_count + 1}: {e}", exc_info=True)
-                    raise
-
-                if not chunk:
-                    logger.debug("No more chunks to read")
-                    break
-
-                chunk_count += 1
-                bytes_written += len(chunk)
-                logger.debug(f"Writing chunk {chunk_count}: {len(chunk)} bytes (total: {bytes_written})")
-
-                try:
-                    await f.write(chunk)
-                except Exception as e:
-                    logger.error(f"Error writing chunk {chunk_count}: {e}", exc_info=True)
-                    raise
-
-        logger.info(f"File write complete: {bytes_written} bytes in {chunk_count} chunks")
-    except Exception as e:
-        logger.error(f"Upload failed during write: {e}", exc_info=True)
+            while chunk := await file.read(1024 * 1024):
+                await f.write(chunk)
+    except Exception:
         if dest_path.exists():
             dest_path.unlink()
-            logger.info(f"Cleaned up partial file: {dest_path}")
         raise
 
-    response = {"filename": file.filename, "path": str(dest_path)}
-    logger.info(f"Upload successful, returning response: {response}")
-    return response
+    video = Video(
+        path=str(dest_path),
+        filename=file.filename,
+        status="pending",
+    )
+    session.add(video)
+    await session.commit()
+    await session.refresh(video)
+
+    return {"id": str(video.id), "filename": file.filename}
 
 
 @router.get("/videos/{video_id}", response_model=VideoDetailResponse)
@@ -425,8 +417,6 @@ async def delete_videos(
             for scene in video.scenes:
                 if scene.keyframe_path:
                     Path(scene.keyframe_path).unlink(missing_ok=True)
-                if scene.scene_clip_path:
-                    Path(scene.scene_clip_path).unlink(missing_ok=True)
                 if scene.scene_path:
                     Path(scene.scene_path).unlink(missing_ok=True)
 
@@ -464,7 +454,9 @@ async def list_scenes(
     count_stmt = select(func.count()).select_from(stmt.subquery())
     total = (await session.execute(count_stmt)).scalar() or 0
 
-    stmt = stmt.order_by(Video.created_at.desc(), Scene.scene_index.asc()).limit(limit).offset(offset)
+    stmt = (
+        stmt.order_by(Video.created_at.desc(), Scene.scene_index.asc()).limit(limit).offset(offset)
+    )
     result = await session.execute(stmt)
     rows = result.all()
 
@@ -509,8 +501,6 @@ async def delete_scenes(
 
             if scene.keyframe_path:
                 Path(scene.keyframe_path).unlink(missing_ok=True)
-            if scene.scene_clip_path:
-                Path(scene.scene_clip_path).unlink(missing_ok=True)
             if scene.scene_path:
                 Path(scene.scene_path).unlink(missing_ok=True)
 
@@ -530,7 +520,7 @@ async def delete_scenes(
 async def list_jobs(
     status: str | None = None,
 ):
-    jobs = await job_queue_module.job_queue.list_jobs(status=status)
+    jobs = await _get_job_queue().list_jobs(status=status)
 
     return JobListResponse(
         jobs=[
@@ -570,15 +560,11 @@ async def get_stats(
     ).scalar() or 0
 
     jobs_queued = (
-        await session.execute(
-            select(func.count(Job.id)).where(Job.status == "queued")
-        )
+        await session.execute(select(func.count(Job.id)).where(Job.status == "queued"))
     ).scalar() or 0
 
     jobs_running = (
-        await session.execute(
-            select(func.count(Job.id)).where(Job.status == "running")
-        )
+        await session.execute(select(func.count(Job.id)).where(Job.status == "running"))
     ).scalar() or 0
 
     return StatsResponse(

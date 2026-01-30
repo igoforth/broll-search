@@ -22,9 +22,7 @@ async def transcribe_scenes(
     results = {"scenes_transcribed": 0, "total": 0, "errors": []}
 
     async with async_session_factory() as session:
-        stmt = select(Scene).where(
-            Scene.processing_status.in_(["pending", "clips_extracted"])
-        )
+        stmt = select(Scene).where(Scene.processing_status.in_(["pending", "clips_extracted"]))
         if video_id:
             stmt = stmt.where(Scene.video_id == UUID(video_id))
         if batch_size:
@@ -34,6 +32,7 @@ async def transcribe_scenes(
         scenes = list(result.scalars().all())
         total = len(scenes)
         results["total"] = total
+        job.result = results
 
         for i, scene in enumerate(scenes):
             try:
@@ -43,6 +42,7 @@ async def transcribe_scenes(
                 logger.exception(f"Error transcribing scene {scene.id}")
                 results["errors"].append({"scene_id": str(scene.id), "error": str(e)})
             finally:
+                job.result = results
                 job.progress = (i + 1) / total if total > 0 else 1.0
 
         await session.commit()
@@ -55,10 +55,10 @@ async def transcribe_scenes(
 
 async def process_scene_transcription(session: AsyncSession, scene: Scene) -> None:
     """Transcribe a single scene's audio."""
-    if not scene.scene_clip_path:
-        raise ValueError(f"Scene {scene.id} has no scene clip path")
+    if not scene.scene_path:
+        raise ValueError(f"Scene {scene.id} has no clip path")
 
-    clip_path = Path(scene.scene_clip_path)
+    clip_path = Path(scene.scene_path)
     if not clip_path.exists():
         raise FileNotFoundError(f"Scene clip not found: {clip_path}")
 

@@ -17,9 +17,7 @@ class Base(DeclarativeBase):
 class Job(Base):
     __tablename__ = "jobs"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     type: Mapped[str] = mapped_column(String(50), nullable=False)
     status: Mapped[str] = mapped_column(String(50), default="queued")
     progress: Mapped[float] = mapped_column(default=0.0)
@@ -38,9 +36,7 @@ class Job(Base):
 class Video(Base):
     __tablename__ = "videos"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     path: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     duration_seconds: Mapped[float | None] = mapped_column()
@@ -59,9 +55,7 @@ class Video(Base):
 class Scene(Base):
     __tablename__ = "scenes"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     video_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("videos.id", ondelete="CASCADE"), nullable=False
     )
@@ -69,8 +63,7 @@ class Scene(Base):
     start_time: Mapped[float] = mapped_column(nullable=False)
     end_time: Mapped[float] = mapped_column(nullable=False)
     keyframe_path: Mapped[str | None] = mapped_column(Text)
-    scene_clip_path: Mapped[str | None] = mapped_column(Text)  # Intermediate clip for captioning
-    scene_path: Mapped[str | None] = mapped_column(Text)  # Final clip for download
+    scene_path: Mapped[str | None] = mapped_column(Text)
     transcript: Mapped[str | None] = mapped_column(Text)  # Raw audio transcription
     caption: Mapped[str | None] = mapped_column(Text)  # Visual+audio-informed caption
     caption_embedding = mapped_column(Vector(get_settings().embedding_dim))

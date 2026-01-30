@@ -20,7 +20,6 @@ class Settings(BaseSettings):
 
     # Paths
     input_path: Path = Path("./data/videos")
-    intermediate_path: Path = Path("./data/intermediate")
     output_path: Path = Path("./data/output")
     thumbnail_path: Path = Path("./data/thumbnails")
 
@@ -32,7 +31,6 @@ class Settings(BaseSettings):
     # Processing
     scene_threshold: float = 27.0
     keyframe_position: Literal["start", "middle", "end"] = "middle"
-    delete_intermediates: bool = False
     max_concurrent_jobs: int = 4
 
 

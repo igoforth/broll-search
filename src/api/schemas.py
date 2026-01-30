@@ -1,15 +1,25 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PlainSerializer
+
+
+def _serialize_utc(v: datetime | None) -> str | None:
+    if v is None:
+        return None
+    if v.tzinfo is None:
+        return v.isoformat() + "Z"
+    return v.isoformat()
+
+
+UTCDatetime = Annotated[datetime, PlainSerializer(_serialize_utc)]
 
 
 class JobRequest(BaseModel):
     type: Literal["ingest", "transcribe", "caption", "embed"]
     # ingest options
-    filename_pattern: str | None = None
     force_reprocess: bool = False
-    # transcribe/caption/embed options
+    # shared options
     batch_size: int | None = Field(default=None, ge=1)
     video_id: str | None = None
 
@@ -26,8 +36,8 @@ class JobStatusResponse(BaseModel):
     status: str
     progress: float
     result: dict | None
-    started_at: datetime | None
-    completed_at: datetime | None
+    started_at: UTCDatetime | None
+    completed_at: UTCDatetime | None
     error: str | None
 
 
@@ -81,7 +91,7 @@ class VideoResponse(BaseModel):
     resolution: str | None
     status: str
     scene_count: int
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 class VideoListResponse(BaseModel):
@@ -104,7 +114,7 @@ class VideoDetailResponse(BaseModel):
     resolution: str | None
     status: str
     error_message: str | None
-    created_at: datetime
+    created_at: UTCDatetime
     scenes: list[SceneResponse]
 
 
@@ -144,8 +154,6 @@ class BrollSuggestionResponse(BaseModel):
     segments: list[BrollSegment]
     processing_time_ms: float
     unique_mode: bool = False
-
-
 
 
 class DeleteRequest(BaseModel):

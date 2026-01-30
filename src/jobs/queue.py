@@ -21,6 +21,7 @@ class JobHandle:
     def __init__(self, job_id: UUID):
         self.id = str(job_id)
         self._progress = 0.0
+        self._result: dict | None = None
 
     @property
     def progress(self) -> float:
@@ -29,17 +30,29 @@ class JobHandle:
     @progress.setter
     def progress(self, value: float) -> None:
         self._progress = value
-        asyncio.create_task(self._sync_progress(value))
+        asyncio.create_task(self._sync())
 
-    async def _sync_progress(self, value: float) -> None:
+    @property
+    def result(self) -> dict | None:
+        return self._result
+
+    @result.setter
+    def result(self, value: dict) -> None:
+        self._result = value
+        asyncio.create_task(self._sync())
+
+    async def _sync(self) -> None:
         try:
+            values: dict = {"progress": self._progress}
+            if self._result is not None:
+                values["result"] = self._result
             async with async_session_factory() as session:
                 await session.execute(
-                    update(Job).where(Job.id == UUID(self.id)).values(progress=value)
+                    update(Job).where(Job.id == UUID(self.id)).values(**values)
                 )
                 await session.commit()
         except Exception as e:
-            logger.warning(f"Failed to sync job progress: {e}")
+            logger.warning(f"Failed to sync job state: {e}")
 
 
 class JobQueue:
@@ -67,9 +80,7 @@ class JobQueue:
     async def _recover_jobs(self) -> None:
         """Re-queue any jobs that were left in queued/running state."""
         async with async_session_factory() as session:
-            result = await session.execute(
-                select(Job).where(Job.status.in_(["queued", "running"]))
-            )
+            result = await session.execute(select(Job).where(Job.status.in_(["queued", "running"])))
             jobs = list(result.scalars().all())
 
             for job in jobs:
@@ -108,9 +119,7 @@ class JobQueue:
 
     async def get(self, job_id: str) -> Job | None:
         async with async_session_factory() as session:
-            result = await session.execute(
-                select(Job).where(Job.id == UUID(job_id))
-            )
+            result = await session.execute(select(Job).where(Job.id == UUID(job_id)))
             return result.scalar_one_or_none()
 
     async def list_jobs(
@@ -128,9 +137,7 @@ class JobQueue:
     async def cancel(self, job_id: str) -> Job | None:
         """Cancel a job. Only queued/running jobs can be cancelled."""
         async with async_session_factory() as session:
-            result = await session.execute(
-                select(Job).where(Job.id == UUID(job_id))
-            )
+            result = await session.execute(select(Job).where(Job.id == UUID(job_id)))
             job = result.scalar_one_or_none()
             if not job:
                 return None
@@ -169,9 +176,7 @@ class JobQueue:
                     result = await fn(job=handle, **kwargs)
                     # Check if job was cancelled during execution
                     async with async_session_factory() as session:
-                        check = await session.execute(
-                            select(Job.status).where(Job.id == job_id)
-                        )
+                        check = await session.execute(select(Job.status).where(Job.id == job_id))
                         current_status = check.scalar_one_or_none()
                         if current_status == "cancelled":
                             logger.info(f"Job {job_id} was cancelled during execution")

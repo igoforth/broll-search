@@ -6,7 +6,6 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.config import get_settings
 from src.db.models import Scene
 from src.db.session import async_session_factory
 from src.jobs.queue import JobHandle
@@ -14,7 +13,6 @@ from src.services.captioning import generate_caption
 from src.services.embedding import get_text_embedding
 
 logger = logging.getLogger(__name__)
-settings = get_settings()
 
 # Concurrent tasks limit (rate limiting handled by captioning service)
 # Higher value allows tasks to queue up for rate-limited API calls
@@ -41,6 +39,7 @@ async def caption_scenes(
         scenes = list(result.scalars().all())
         total = len(scenes)
         results["total"] = total
+        job.result = results
 
         semaphore = asyncio.Semaphore(MAX_CONCURRENT_CAPTIONS)
 
@@ -58,6 +57,7 @@ async def caption_scenes(
                 finally:
                     async with lock:
                         processed += 1
+                        job.result = results
                         job.progress = processed / total if total > 0 else 1.0
 
         await asyncio.gather(*[process_with_semaphore(scene) for scene in scenes])
@@ -67,10 +67,10 @@ async def caption_scenes(
 
 
 async def process_scene_caption(session: AsyncSession, scene: Scene) -> None:
-    if not scene.scene_clip_path:
-        raise ValueError(f"Scene {scene.id} has no scene clip path")
+    if not scene.scene_path:
+        raise ValueError(f"Scene {scene.id} has no clip path")
 
-    clip_path = Path(scene.scene_clip_path)
+    clip_path = Path(scene.scene_path)
     if not clip_path.exists():
         raise FileNotFoundError(f"Scene clip not found: {clip_path}")
 
@@ -83,13 +83,5 @@ async def process_scene_caption(session: AsyncSession, scene: Scene) -> None:
     scene.caption_embedding = embedding
 
     scene.processing_status = "captioned"
-
-    # Delete intermediate clip after captioning
-    if settings.delete_intermediates:
-        try:
-            clip_path.unlink()
-            scene.scene_clip_path = None
-        except OSError:
-            pass
 
     # await session.flush()  # Causes "Session is already flushing" with concurrent tasks

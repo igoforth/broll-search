@@ -32,6 +32,8 @@ async def search_scenes(
         Tuple of (results list, total count matching threshold)
     """
     if query_type == "text":
+        if not isinstance(query, str):
+            raise TypeError("Text search requires a string query")
         embedding = await get_text_embedding(query)
     else:
         if isinstance(query, str):

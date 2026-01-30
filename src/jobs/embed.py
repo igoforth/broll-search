@@ -33,6 +33,7 @@ async def embed_keyframes(
 
         total = len(scenes)
         results["total"] = total
+        job.result = results
         processed = 0
 
         for scene in scenes:
@@ -54,6 +55,7 @@ async def embed_keyframes(
                 results["errors"].append({"scene_id": str(scene.id), "error": str(e)})
 
             processed += 1
+            job.result = results
             job.progress = processed / total if total > 0 else 1.0
 
         await session.commit()

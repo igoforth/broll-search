@@ -1,6 +1,5 @@
 import asyncio
 import json
-import subprocess
 from pathlib import Path
 from uuid import UUID
 
@@ -10,21 +9,24 @@ settings = get_settings()
 
 
 async def get_video_metadata(video_path: Path) -> dict:
-    return await asyncio.to_thread(_get_metadata_sync, video_path)
-
-
-def _get_metadata_sync(video_path: Path) -> dict:
-    cmd = [
+    proc = await asyncio.create_subprocess_exec(
         "ffprobe",
-        "-v", "quiet",
-        "-print_format", "json",
+        "-v",
+        "quiet",
+        "-print_format",
+        "json",
         "-show_format",
         "-show_streams",
         str(video_path),
-    ]
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await proc.communicate()
 
-    result = subprocess.run(cmd, capture_output=True, text=True, check=True)
-    data = json.loads(result.stdout)
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffprobe failed: {stderr.decode()}")
+
+    data = json.loads(stdout.decode())
 
     video_stream = next(
         (s for s in data.get("streams", []) if s.get("codec_type") == "video"),
@@ -62,23 +64,6 @@ async def extract_keyframe(
     video_id: UUID,
     scene_index: int,
 ) -> Path | None:
-    return await asyncio.to_thread(
-        _extract_keyframe_sync,
-        video_path,
-        start_time,
-        end_time,
-        video_id,
-        scene_index,
-    )
-
-
-def _extract_keyframe_sync(
-    video_path: Path,
-    start_time: float,
-    end_time: float,
-    video_id: UUID,
-    scene_index: int,
-) -> Path | None:
     position = settings.keyframe_position
     if position == "start":
         timestamp = start_time
@@ -91,17 +76,26 @@ def _extract_keyframe_sync(
     output_dir.mkdir(parents=True, exist_ok=True)
     output_path = output_dir / f"{video_id}_{scene_index:04d}.jpg"
 
-    cmd = [
+    proc = await asyncio.create_subprocess_exec(
         "ffmpeg",
         "-y",
-        "-ss", str(timestamp),
-        "-i", str(video_path),
-        "-vframes", "1",
-        "-q:v", "2",
+        "-ss",
+        str(timestamp),
+        "-i",
+        str(video_path),
+        "-vframes",
+        "1",
+        "-q:v",
+        "2",
         str(output_path),
-    ]
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await proc.communicate()
 
-    subprocess.run(cmd, capture_output=True, check=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg keyframe extraction failed: {stderr.decode()}")
+
     return output_path if output_path.exists() else None
 
 
@@ -111,49 +105,53 @@ async def extract_scene_clip(
     end_time: float,
     video_id: UUID,
     scene_index: int,
-    intermediate: bool = False,
+    frame_rate: float | None = None,
 ) -> Path | None:
-    return await asyncio.to_thread(
-        _extract_scene_clip_sync,
-        video_path,
-        start_time,
-        end_time,
-        video_id,
-        scene_index,
-        intermediate,
-    )
-
-
-def _extract_scene_clip_sync(
-    video_path: Path,
-    start_time: float,
-    end_time: float,
-    video_id: UUID,
-    scene_index: int,
-    intermediate: bool = False,
-) -> Path | None:
-    if intermediate:
-        output_dir = settings.intermediate_path
-    else:
-        output_dir = settings.output_path
+    output_dir = settings.output_path
     output_dir.mkdir(parents=True, exist_ok=True)
-    output_path = output_dir / f"{video_id}_{scene_index:04d}.mp4"
+    output_path = output_dir / f"{video_id}_{scene_index:04d}.webm"
 
-    duration = end_time - start_time
+    # Offset non-first scenes by one frame to avoid including the shared
+    # boundary frame that belongs to the previous scene
+    adjusted_start = start_time
+    if scene_index > 0 and frame_rate:
+        adjusted_start = start_time + 1.0 / frame_rate
+    duration = end_time - adjusted_start
 
-    cmd = [
+    # Use input-level seek for speed + output-level seek for frame accuracy.
+    # -copyts preserves original timestamps so the output -ss can target the
+    # exact frame rather than relying on rebased timestamps.
+    input_seek = max(0.0, adjusted_start - 10.0)
+
+    proc = await asyncio.create_subprocess_exec(
         "ffmpeg",
         "-y",
-        "-ss", str(start_time),
-        "-i", str(video_path),
-        "-t", str(duration),
-        "-c:v", "libx264",
-        "-preset", "fast",
-        "-crf", "23",
-        "-c:a", "aac",
-        "-b:a", "128k",
+        "-ss",
+        str(input_seek),
+        "-copyts",
+        "-i",
+        str(video_path),
+        "-ss",
+        str(adjusted_start),
+        "-t",
+        str(duration),
+        "-c:v",
+        "libvpx-vp9",
+        "-crf",
+        "30",
+        "-b:v",
+        "0",
+        "-c:a",
+        "libopus",
+        "-b:a",
+        "96k",
         str(output_path),
-    ]
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await proc.communicate()
 
-    subprocess.run(cmd, capture_output=True, check=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg scene clip extraction failed: {stderr.decode()}")
+
     return output_path if output_path.exists() else None
