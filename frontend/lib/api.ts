@@ -78,7 +78,7 @@ export async function deleteVideos(ids: string[]): Promise<DeleteResponse> {
 export async function uploadVideo(
   file: File,
   onProgress?: (progress: number) => void
-): Promise<{ filename: string; path: string }> {
+): Promise<{ id: string; filename: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API_BASE}/videos/upload`);
@@ -138,7 +138,6 @@ export async function getJob(jobId: string): Promise<Job> {
 
 export async function createJob(params: {
   type: "ingest" | "transcribe" | "caption" | "embed";
-  filename_pattern?: string;
   force_reprocess?: boolean;
   batch_size?: number;
   video_id?: string;

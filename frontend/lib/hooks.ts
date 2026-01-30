@@ -155,8 +155,10 @@ export function useStartIngest() {
   const createJob = useCreateJob();
   return {
     ...createJob,
-    mutate: (params: { filename_pattern?: string; force_reprocess?: boolean } = {}) =>
+    mutate: (params: { video_id?: string; force_reprocess?: boolean } = {}) =>
       createJob.mutate({ type: "ingest", ...params }),
+    mutateAsync: (params: { video_id?: string; force_reprocess?: boolean } = {}) =>
+      createJob.mutateAsync({ type: "ingest", ...params }),
   };
 }
 
@@ -166,6 +168,8 @@ export function useStartTranscribe() {
     ...createJob,
     mutate: (params: { batch_size?: number; video_id?: string } = {}) =>
       createJob.mutate({ type: "transcribe", ...params }),
+    mutateAsync: (params: { batch_size?: number; video_id?: string } = {}) =>
+      createJob.mutateAsync({ type: "transcribe", ...params }),
   };
 }
 
@@ -175,6 +179,8 @@ export function useStartCaption() {
     ...createJob,
     mutate: (params: { batch_size?: number; video_id?: string } = {}) =>
       createJob.mutate({ type: "caption", ...params }),
+    mutateAsync: (params: { batch_size?: number; video_id?: string } = {}) =>
+      createJob.mutateAsync({ type: "caption", ...params }),
   };
 }
 
@@ -184,6 +190,8 @@ export function useStartEmbed() {
     ...createJob,
     mutate: (params: { batch_size?: number; video_id?: string } = {}) =>
       createJob.mutate({ type: "embed", ...params }),
+    mutateAsync: (params: { batch_size?: number; video_id?: string } = {}) =>
+      createJob.mutateAsync({ type: "embed", ...params }),
   };
 }
 
