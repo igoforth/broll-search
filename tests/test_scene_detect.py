@@ -168,8 +168,7 @@ class TestDetectScenesEdgeCases:
 
         # Generate 1000 scenes
         mock_scene_list = [
-            (MockFrameTimecode(i * 0.5), MockFrameTimecode((i + 1) * 0.5))
-            for i in range(1000)
+            (MockFrameTimecode(i * 0.5), MockFrameTimecode((i + 1) * 0.5)) for i in range(1000)
         ]
 
         mock_video = MagicMock()

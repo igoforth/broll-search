@@ -64,9 +64,7 @@ class TestGetImageEmbedding:
         """Test that async wrapper calls sync function in thread."""
         mock_result = [0.1] * 1024
 
-        with patch(
-            "src.services.embedding._get_image_embedding_sync", return_value=mock_result
-        ):
+        with patch("src.services.embedding._get_image_embedding_sync", return_value=mock_result):
             result = await get_image_embedding(temp_image_file)
             assert result == mock_result
 
@@ -116,9 +114,7 @@ class TestGetTextEmbedding:
         """Test that async wrapper calls sync function in thread."""
         mock_result = [0.1] * 1024
 
-        with patch(
-            "src.services.embedding._get_text_embedding_sync", return_value=mock_result
-        ):
+        with patch("src.services.embedding._get_text_embedding_sync", return_value=mock_result):
             result = await get_text_embedding("test query")
             assert result == mock_result
 

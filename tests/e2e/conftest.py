@@ -108,13 +108,29 @@ def test_video_short(e2e_test_dir) -> Path:
 
     # Generate a 3-second video with color bars and tone
     cmd = [
-        "ffmpeg", "-y",
-        "-f", "lavfi", "-i", "testsrc=duration=3:size=320x240:rate=24",
-        "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
-        "-c:a", "aac", "-b:a", "64k",
-        "-pix_fmt", "yuv420p",
-        str(path)
+        "ffmpeg",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=duration=3:size=320x240:rate=24",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:duration=3",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "28",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "64k",
+        "-pix_fmt",
+        "yuv420p",
+        str(path),
     ]
 
     try:
@@ -131,12 +147,22 @@ def test_video_silent(e2e_test_dir) -> Path:
     path = e2e_test_dir / "silent.mp4"
 
     cmd = [
-        "ffmpeg", "-y",
-        "-f", "lavfi", "-i", "color=c=blue:duration=2:size=320x240:rate=24",
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
-        "-pix_fmt", "yuv420p",
+        "ffmpeg",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=blue:duration=2:size=320x240:rate=24",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "28",
+        "-pix_fmt",
+        "yuv420p",
         "-an",  # No audio
-        str(path)
+        str(path),
     ]
 
     try:
@@ -158,13 +184,29 @@ def test_video_with_speech(e2e_test_dir) -> Path:
 
     # Create video with varying tones (simulating speech patterns)
     cmd = [
-        "ffmpeg", "-y",
-        "-f", "lavfi", "-i", "testsrc=duration=3:size=320x240:rate=24",
-        "-f", "lavfi", "-i", "aevalsrc=sin(440*2*PI*t)+0.5*sin(880*2*PI*t):d=3",
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
-        "-c:a", "aac", "-b:a", "96k",
-        "-pix_fmt", "yuv420p",
-        str(path)
+        "ffmpeg",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=duration=3:size=320x240:rate=24",
+        "-f",
+        "lavfi",
+        "-i",
+        "aevalsrc=sin(440*2*PI*t)+0.5*sin(880*2*PI*t):d=3",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "28",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "96k",
+        "-pix_fmt",
+        "yuv420p",
+        str(path),
     ]
 
     try:
@@ -181,10 +223,19 @@ def test_audio_wav(e2e_test_dir) -> Path:
     path = e2e_test_dir / "test.wav"
 
     cmd = [
-        "ffmpeg", "-y",
-        "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
-        "-c:a", "pcm_s16le", "-ar", "16000", "-ac", "1",
-        str(path)
+        "ffmpeg",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:duration=2",
+        "-c:a",
+        "pcm_s16le",
+        "-ar",
+        "16000",
+        "-ac",
+        "1",
+        str(path),
     ]
 
     try:

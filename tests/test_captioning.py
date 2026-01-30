@@ -128,9 +128,7 @@ class TestGenerateCaption:
 
             # Setup OpenAI mock
             mock_openai = AsyncMock()
-            mock_openai.chat.completions.create = AsyncMock(
-                return_value=mock_openai_completion
-            )
+            mock_openai.chat.completions.create = AsyncMock(return_value=mock_openai_completion)
             mock_get_client.return_value = mock_openai
 
             caption = await generate_caption(video_path)
@@ -163,9 +161,7 @@ class TestGenerateCaption:
             mock_http.return_value.__aexit__ = AsyncMock(return_value=None)
 
             mock_openai = AsyncMock()
-            mock_openai.chat.completions.create = AsyncMock(
-                return_value=mock_openai_completion
-            )
+            mock_openai.chat.completions.create = AsyncMock(return_value=mock_openai_completion)
             mock_get_client.return_value = mock_openai
 
             caption = await generate_caption(video_path, transcript="Hello world")
@@ -200,9 +196,7 @@ class TestGenerateCaption:
                 await generate_caption(video_path)
 
     @pytest.mark.asyncio
-    async def test_caption_json_parse_error(
-        self, tmp_path, mock_settings, mock_httpx_response
-    ):
+    async def test_caption_json_parse_error(self, tmp_path, mock_settings, mock_httpx_response):
         """Test caption generation when tag extraction returns invalid JSON."""
         video_path = tmp_path / "test.mp4"
         video_path.write_bytes(b"fake video content")
@@ -219,9 +213,7 @@ class TestGenerateCaption:
 
             # Return invalid JSON from tag extraction
             mock_completion = MagicMock()
-            mock_completion.choices = [
-                MagicMock(message=MagicMock(content="not valid json"))
-            ]
+            mock_completion.choices = [MagicMock(message=MagicMock(content="not valid json"))]
 
             mock_openai = AsyncMock()
             mock_openai.chat.completions.create = AsyncMock(return_value=mock_completion)
@@ -249,9 +241,7 @@ class TestGenerateCaption:
             mock_http.return_value.__aexit__ = AsyncMock(return_value=None)
 
             mock_completion = MagicMock()
-            mock_completion.choices = [
-                MagicMock(message=MagicMock(content='{"tags": []}'))
-            ]
+            mock_completion.choices = [MagicMock(message=MagicMock(content='{"tags": []}'))]
 
             mock_openai = AsyncMock()
             mock_openai.chat.completions.create = AsyncMock(return_value=mock_completion)
@@ -263,9 +253,7 @@ class TestGenerateCaption:
             assert caption == ""
 
     @pytest.mark.asyncio
-    async def test_caption_tags_truncated_to_15(
-        self, tmp_path, mock_settings, mock_httpx_response
-    ):
+    async def test_caption_tags_truncated_to_15(self, tmp_path, mock_settings, mock_httpx_response):
         """Test that tags are truncated to maximum 15."""
         video_path = tmp_path / "test.mp4"
         video_path.write_bytes(b"fake video content")
@@ -298,9 +286,7 @@ class TestGenerateCaption:
             assert len(result_tags) == 15
 
     @pytest.mark.asyncio
-    async def test_caption_tags_lowercased(
-        self, tmp_path, mock_settings, mock_httpx_response
-    ):
+    async def test_caption_tags_lowercased(self, tmp_path, mock_settings, mock_httpx_response):
         """Test that tags are converted to lowercase."""
         video_path = tmp_path / "test.mp4"
         video_path.write_bytes(b"fake video content")
@@ -318,9 +304,7 @@ class TestGenerateCaption:
             mock_completion = MagicMock()
             mock_completion.choices = [
                 MagicMock(
-                    message=MagicMock(
-                        content='{"tags": ["UPPERCASE", "MixedCase", "lowercase"]}'
-                    )
+                    message=MagicMock(content='{"tags": ["UPPERCASE", "MixedCase", "lowercase"]}')
                 )
             ]
 
@@ -375,9 +359,7 @@ class TestCaptioningEdgeCases:
             mock_http.return_value.__aexit__ = AsyncMock(return_value=None)
 
             mock_openai = AsyncMock()
-            mock_openai.chat.completions.create = AsyncMock(
-                return_value=mock_openai_completion
-            )
+            mock_openai.chat.completions.create = AsyncMock(return_value=mock_openai_completion)
             mock_get_client.return_value = mock_openai
 
             # Should still attempt to process (API will handle invalid data)
@@ -403,9 +385,7 @@ class TestCaptioningEdgeCases:
             mock_http.return_value.__aexit__ = AsyncMock(return_value=None)
 
             mock_openai = AsyncMock()
-            mock_openai.chat.completions.create = AsyncMock(
-                return_value=mock_openai_completion
-            )
+            mock_openai.chat.completions.create = AsyncMock(return_value=mock_openai_completion)
             mock_get_client.return_value = mock_openai
 
             # Transcript with special chars, newlines, quotes
@@ -433,9 +413,7 @@ class TestCaptioningEdgeCases:
             mock_http.return_value.__aexit__ = AsyncMock(return_value=None)
 
             mock_openai = AsyncMock()
-            mock_openai.chat.completions.create = AsyncMock(
-                return_value=mock_openai_completion
-            )
+            mock_openai.chat.completions.create = AsyncMock(return_value=mock_openai_completion)
             mock_get_client.return_value = mock_openai
 
             # Very long transcript
@@ -445,9 +423,7 @@ class TestCaptioningEdgeCases:
             assert isinstance(caption, str)
 
     @pytest.mark.asyncio
-    async def test_tags_with_commas(
-        self, tmp_path, mock_settings, mock_httpx_response
-    ):
+    async def test_tags_with_commas(self, tmp_path, mock_settings, mock_httpx_response):
         """Test handling tags that contain commas."""
         video_path = tmp_path / "test.mp4"
         video_path.write_bytes(b"fake video content")
@@ -466,9 +442,7 @@ class TestCaptioningEdgeCases:
             mock_completion = MagicMock()
             mock_completion.choices = [
                 MagicMock(
-                    message=MagicMock(
-                        content='{"tags": ["hello, world", "one, two, three"]}'
-                    )
+                    message=MagicMock(content='{"tags": ["hello, world", "one, two, three"]}')
                 )
             ]
 
@@ -482,9 +456,7 @@ class TestCaptioningEdgeCases:
             assert "hello" in caption.lower()
 
     @pytest.mark.asyncio
-    async def test_unicode_tags(
-        self, tmp_path, mock_settings, mock_httpx_response
-    ):
+    async def test_unicode_tags(self, tmp_path, mock_settings, mock_httpx_response):
         """Test handling unicode characters in tags."""
         video_path = tmp_path / "test.mp4"
         video_path.write_bytes(b"fake video content")
@@ -518,9 +490,7 @@ class TestCaptioningEdgeCases:
             assert "caf\u00e9" in caption
 
     @pytest.mark.asyncio
-    async def test_malformed_json_with_tags_key(
-        self, tmp_path, mock_settings, mock_httpx_response
-    ):
+    async def test_malformed_json_with_tags_key(self, tmp_path, mock_settings, mock_httpx_response):
         """Test handling JSON that has tags but wrong format."""
         video_path = tmp_path / "test.mp4"
         video_path.write_bytes(b"fake video content")

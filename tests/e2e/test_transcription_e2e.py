@@ -123,9 +123,7 @@ class TestAudioTranscription:
         assert isinstance(result, str)
 
     @pytest.mark.asyncio
-    async def test_transcribe_silent_video(
-        self, test_video_silent, reset_transcription_cache
-    ):
+    async def test_transcribe_silent_video(self, test_video_silent, reset_transcription_cache):
         """Test transcribing a silent video returns empty string."""
         result = await transcribe_audio(test_video_silent)
 
@@ -144,6 +142,7 @@ class TestVideoFormatSupport:
         mp4_path = test_video_short.parent / "test.mp4"
         if mp4_path != test_video_short:
             import shutil
+
             shutil.copy(test_video_short, mp4_path)
 
         result = await transcribe_audio(mp4_path)
@@ -197,7 +196,9 @@ class TestTranscriptionEdgeCases:
         assert isinstance(result, str)
 
     @pytest.mark.asyncio
-    async def test_transcribe_unicode_path(self, test_video_short, e2e_test_dir, reset_transcription_cache):
+    async def test_transcribe_unicode_path(
+        self, test_video_short, e2e_test_dir, reset_transcription_cache
+    ):
         """Test transcription with unicode characters in path."""
         import shutil
 

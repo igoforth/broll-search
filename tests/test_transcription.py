@@ -42,9 +42,7 @@ class TestExtractAudio:
         output_path = tmp_path / "output.wav"
 
         with patch("subprocess.run") as mock_run:
-            mock_run.side_effect = subprocess.CalledProcessError(
-                1, "ffmpeg", stderr="Error"
-            )
+            mock_run.side_effect = subprocess.CalledProcessError(1, "ffmpeg", stderr="Error")
 
             result = _extract_audio(video_path, output_path)
 
@@ -193,9 +191,7 @@ class TestTranscribeAudio:
                 "src.services.transcription.VoxtralProcessor.from_pretrained",
                 return_value=mock_processor,
             ),
-            patch(
-                "src.services.transcription._extract_audio", return_value=True
-            ) as mock_extract,
+            patch("src.services.transcription._extract_audio", return_value=True) as mock_extract,
         ):
             result = _transcribe_audio_sync(video_path)
 
@@ -219,9 +215,7 @@ class TestTranscribeAudio:
                 "src.services.transcription.VoxtralProcessor.from_pretrained",
                 return_value=mock_processor,
             ),
-            patch(
-                "src.services.transcription._extract_audio", return_value=False
-            ),
+            patch("src.services.transcription._extract_audio", return_value=False),
         ):
             result = _transcribe_audio_sync(video_path)
 
@@ -368,9 +362,7 @@ class TestTranscriptionEdgeCases:
                 "src.services.transcription.VoxtralProcessor.from_pretrained",
                 return_value=mock_processor,
             ),
-            patch(
-                "src.services.transcription._extract_audio", return_value=True
-            ) as mock_extract,
+            patch("src.services.transcription._extract_audio", return_value=True) as mock_extract,
         ):
             for ext in video_formats:
                 mock_extract.reset_mock()
@@ -407,9 +399,7 @@ class TestTranscriptionEdgeCases:
                 "src.services.transcription.VoxtralProcessor.from_pretrained",
                 return_value=mock_processor,
             ),
-            patch(
-                "src.services.transcription._extract_audio"
-            ) as mock_extract,
+            patch("src.services.transcription._extract_audio") as mock_extract,
         ):
             for ext in audio_formats:
                 mock_extract.reset_mock()
@@ -447,9 +437,7 @@ class TestTranscriptionEdgeCases:
                 "src.services.transcription.VoxtralProcessor.from_pretrained",
                 return_value=mock_processor,
             ),
-            patch(
-                "src.services.transcription._extract_audio", return_value=True
-            ) as mock_extract,
+            patch("src.services.transcription._extract_audio", return_value=True) as mock_extract,
         ):
             _transcribe_audio_sync(video_path)
 

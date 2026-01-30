@@ -5,14 +5,15 @@ Revises: a1b2c3d4e5f6
 Create Date: 2026-01-23
 
 """
+
 from typing import Sequence, Union
 
 from alembic import op
 
 
 # revision identifiers, used by Alembic.
-revision: str = 'b2c3d4e5f6a7'
-down_revision: Union[str, None] = 'a1b2c3d4e5f6'
+revision: str = "b2c3d4e5f6a7"
+down_revision: Union[str, None] = "a1b2c3d4e5f6"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -23,8 +24,8 @@ def upgrade() -> None:
     op.execute("DROP INDEX IF EXISTS ix_scenes_caption_embedding")
 
     # Drop old columns
-    op.drop_column('scenes', 'siglip_embedding')
-    op.drop_column('scenes', 'caption_embedding')
+    op.drop_column("scenes", "siglip_embedding")
+    op.drop_column("scenes", "caption_embedding")
 
     # Create new columns with 1024 dimensions (Jina CLIP v2)
     op.execute("ALTER TABLE scenes ADD COLUMN caption_embedding vector(1024)")
@@ -43,7 +44,9 @@ def upgrade() -> None:
     """)
 
     # Reset processing status since embeddings need regeneration with new model
-    op.execute("UPDATE scenes SET processing_status = 'transcribed' WHERE processing_status IN ('captioned', 'complete')")
+    op.execute(
+        "UPDATE scenes SET processing_status = 'transcribed' WHERE processing_status IN ('captioned', 'complete')"
+    )
 
 
 def downgrade() -> None:
@@ -52,8 +55,8 @@ def downgrade() -> None:
     op.execute("DROP INDEX IF EXISTS ix_scenes_caption_embedding")
 
     # Drop new columns
-    op.drop_column('scenes', 'image_embedding')
-    op.drop_column('scenes', 'caption_embedding')
+    op.drop_column("scenes", "image_embedding")
+    op.drop_column("scenes", "caption_embedding")
 
     # Recreate old columns with 768 dimensions (SigLIP)
     op.execute("ALTER TABLE scenes ADD COLUMN caption_embedding vector(768)")

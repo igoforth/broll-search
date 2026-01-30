@@ -104,9 +104,7 @@ class TestImageEmbedding:
         assert similarity > -1.0  # But valid range
 
     @pytest.mark.asyncio
-    async def test_same_image_consistent_embedding(
-        self, test_image_simple, reset_embedding_cache
-    ):
+    async def test_same_image_consistent_embedding(self, test_image_simple, reset_embedding_cache):
         """Test that the same image produces the same embedding."""
         emb1 = await get_image_embedding(test_image_simple)
         emb2 = await get_image_embedding(test_image_simple)
@@ -202,9 +200,7 @@ class TestImageFromBytesEmbedding:
         assert len(embedding) == EMBEDDING_DIM
 
     @pytest.mark.asyncio
-    async def test_bytes_matches_file_embedding(
-        self, test_image_simple, reset_embedding_cache
-    ):
+    async def test_bytes_matches_file_embedding(self, test_image_simple, reset_embedding_cache):
         """Test that embedding from bytes matches embedding from file."""
         # Get embedding from file
         emb_file = await get_image_embedding(test_image_simple)
@@ -223,9 +219,7 @@ class TestCrossModalSimilarity:
     """Tests for cross-modal (text-to-image) similarity."""
 
     @pytest.mark.asyncio
-    async def test_text_image_alignment(
-        self, test_image_complex, reset_embedding_cache
-    ):
+    async def test_text_image_alignment(self, test_image_complex, reset_embedding_cache):
         """Test that relevant text has higher similarity to matching image."""
         # Get image embedding (complex image has house, tree, sun)
         img_emb = await get_image_embedding(test_image_complex)

@@ -285,10 +285,7 @@ class TestAPIEdgeCases:
     async def test_concurrent_job_requests(self):
         """Test multiple concurrent job start requests."""
         mock_queue = MagicMock()
-        jobs = [
-            Job(id=f"job-{i}", type="ingest", status=JobStatus.QUEUED)
-            for i in range(10)
-        ]
+        jobs = [Job(id=f"job-{i}", type="ingest", status=JobStatus.QUEUED) for i in range(10)]
         mock_queue.enqueue = AsyncMock(side_effect=jobs)
 
         with patch("src.api.routes.job_queue_module.job_queue", mock_queue):

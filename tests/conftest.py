@@ -138,6 +138,7 @@ def sample_scene(sample_video) -> Scene:
 def mock_embedding():
     """Create a normalized mock embedding vector."""
     import numpy as np
+
     vec = np.random.randn(1024)
     vec = vec / np.linalg.norm(vec)
     return vec.tolist()
@@ -226,9 +227,7 @@ def mock_openai_completion():
     completion = MagicMock()
     completion.choices = [
         MagicMock(
-            message=MagicMock(
-                content='{"tags": ["person", "walking", "park", "outdoor", "sunny"]}'
-            )
+            message=MagicMock(content='{"tags": ["person", "walking", "park", "outdoor", "sunny"]}')
         )
     ]
     return completion

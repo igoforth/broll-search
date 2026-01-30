@@ -31,9 +31,7 @@ class TestIngestVideos:
             mock_settings.input_path.glob.assert_called()
 
     @pytest.mark.asyncio
-    async def test_ingest_processes_found_videos(
-        self, mock_job, mock_settings, mock_session
-    ):
+    async def test_ingest_processes_found_videos(self, mock_job, mock_settings, mock_session):
         """Test that found videos are processed."""
         video_path = Path("/test/video.mp4")
         mock_settings.input_path = MagicMock()
@@ -57,9 +55,7 @@ class TestIngestVideos:
             assert result["scenes_created"] == 5
 
     @pytest.mark.asyncio
-    async def test_ingest_handles_processing_errors(
-        self, mock_job, mock_settings, mock_session
-    ):
+    async def test_ingest_handles_processing_errors(self, mock_job, mock_settings, mock_session):
         """Test that processing errors are captured."""
         video_path = Path("/test/video.mp4")
         mock_settings.input_path = MagicMock()
@@ -85,9 +81,7 @@ class TestIngestVideos:
             assert "Processing failed" in result["errors"][0]["error"]
 
     @pytest.mark.asyncio
-    async def test_ingest_updates_job_progress(
-        self, mock_job, mock_settings, mock_session
-    ):
+    async def test_ingest_updates_job_progress(self, mock_job, mock_settings, mock_session):
         """Test that job progress is updated."""
         videos = [Path(f"/test/video{i}.mp4") for i in range(4)]
         mock_settings.input_path = MagicMock()
@@ -118,9 +112,7 @@ class TestIngestVideos:
             assert mock_job.progress == 1.0
 
     @pytest.mark.asyncio
-    async def test_ingest_uses_exact_pattern(
-        self, mock_job, mock_settings, mock_session
-    ):
+    async def test_ingest_uses_exact_pattern(self, mock_job, mock_settings, mock_session):
         """Test that ingest uses the exact pattern provided."""
         mock_settings.input_path = MagicMock()
         mock_settings.input_path.glob.return_value = []
@@ -194,9 +186,7 @@ class TestProcessVideo:
                 return_value=[],
             ),
         ):
-            await process_video(
-                mock_session, Path("/test/video.mp4"), force_reprocess=True
-            )
+            await process_video(mock_session, Path("/test/video.mp4"), force_reprocess=True)
 
             mock_session.delete.assert_called_once_with(existing_video)
 
@@ -269,9 +259,7 @@ class TestProcessVideo:
             ),
         ):
             with pytest.raises(Exception, match="Metadata error"):
-                await process_video(
-                    mock_session, Path("/test/video.mp4"), force_reprocess=False
-                )
+                await process_video(mock_session, Path("/test/video.mp4"), force_reprocess=False)
 
             # Video should be marked as failed
             video = added_objects[0]
@@ -325,9 +313,7 @@ class TestCaptionScenes:
 
         with (
             patch("src.jobs.caption.async_session_factory", mock_factory),
-            patch(
-                "src.jobs.caption.process_scene_caption", new_callable=AsyncMock
-            ) as mock_process,
+            patch("src.jobs.caption.process_scene_caption", new_callable=AsyncMock) as mock_process,
         ):
             result = await caption_scenes(mock_job)
 

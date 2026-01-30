@@ -27,9 +27,7 @@ class TestGetVideoMetadata:
         video_path = tmp_path / "test.mp4"
         mock_result = {"duration": 120.0, "frame_rate": 30.0, "resolution": "1920x1080"}
 
-        with patch(
-            "src.services.video._get_metadata_sync", return_value=mock_result
-        ):
+        with patch("src.services.video._get_metadata_sync", return_value=mock_result):
             result = await get_video_metadata(video_path)
             assert result == mock_result
 
@@ -100,9 +98,7 @@ class TestGetVideoMetadata:
         """Test metadata with no video stream."""
         ffprobe_output = {
             "format": {"duration": "60.0"},
-            "streams": [
-                {"codec_type": "audio", "sample_rate": "48000"}
-            ],
+            "streams": [{"codec_type": "audio", "sample_rate": "48000"}],
         }
 
         with patch("subprocess.run") as mock_run:
@@ -162,9 +158,7 @@ class TestGetVideoMetadata:
     def test_metadata_ffprobe_failure(self):
         """Test metadata when ffprobe fails."""
         with patch("subprocess.run") as mock_run:
-            mock_run.side_effect = subprocess.CalledProcessError(
-                1, "ffprobe", stderr="Error"
-            )
+            mock_run.side_effect = subprocess.CalledProcessError(1, "ffprobe", stderr="Error")
 
             with pytest.raises(subprocess.CalledProcessError):
                 _get_metadata_sync(Path("/test/video.mp4"))
@@ -294,9 +288,7 @@ class TestExtractKeyframe:
             patch("src.services.video.settings", mock_settings),
             patch("subprocess.run") as mock_run,
         ):
-            mock_run.side_effect = subprocess.CalledProcessError(
-                1, "ffmpeg", stderr="Error"
-            )
+            mock_run.side_effect = subprocess.CalledProcessError(1, "ffmpeg", stderr="Error")
 
             with pytest.raises(subprocess.CalledProcessError):
                 _extract_keyframe_sync(video_path, 0.0, 10.0, video_id, 0)
@@ -338,9 +330,7 @@ class TestExtractSceneClip:
                 return_value=expected_path,
             ),
         ):
-            result = await extract_scene_clip(
-                video_path, 0.0, 10.0, video_id, 0, intermediate=True
-            )
+            result = await extract_scene_clip(video_path, 0.0, 10.0, video_id, 0, intermediate=True)
             assert result == expected_path
 
     def test_scene_clip_intermediate_path(self, tmp_path, mock_settings):
@@ -361,9 +351,7 @@ class TestExtractSceneClip:
             output_path = mock_settings.intermediate_path / f"{video_id}_0000.mp4"
             output_path.touch()
 
-            result = _extract_scene_clip_sync(
-                video_path, 0.0, 10.0, video_id, 0, intermediate=True
-            )
+            result = _extract_scene_clip_sync(video_path, 0.0, 10.0, video_id, 0, intermediate=True)
 
             assert str(mock_settings.intermediate_path) in str(result)
 
@@ -408,9 +396,7 @@ class TestExtractSceneClip:
             output_path = mock_settings.output_path / f"{video_id}_0000.mp4"
             output_path.touch()
 
-            _extract_scene_clip_sync(
-                video_path, 10.5, 25.75, video_id, 0, intermediate=False
-            )
+            _extract_scene_clip_sync(video_path, 10.5, 25.75, video_id, 0, intermediate=False)
 
             call_args = mock_run.call_args[0][0]
             t_idx = call_args.index("-t")
@@ -552,9 +538,7 @@ class TestVideoEdgeCases:
             output_path.touch()
 
             # 10 milliseconds
-            _extract_scene_clip_sync(
-                video_path, 0.0, 0.010, video_id, 0, intermediate=False
-            )
+            _extract_scene_clip_sync(video_path, 0.0, 0.010, video_id, 0, intermediate=False)
 
             call_args = mock_run.call_args[0][0]
             t_idx = call_args.index("-t")
