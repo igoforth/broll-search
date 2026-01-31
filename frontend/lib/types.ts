@@ -29,8 +29,13 @@ export interface Scene {
   end_time: number;
   duration: number;
   caption: string | null;
+  processing_status: string;
   thumbnail_url: string;
   download_url: string;
+}
+
+export interface SceneDetail extends Scene {
+  transcript: string | null;
 }
 
 export interface SceneList {
@@ -85,39 +90,32 @@ export interface SearchResult {
   thumbnail_url: string;
 }
 
-export interface SearchResponse {
-  results: SearchResult[];
-  total: number;
-  query_time_ms: number;
+export interface QueryItem {
+  type: "text" | "image";
+  text?: string;
 }
 
-export interface BrollSegment {
+export interface SearchSegment {
   segment_index: number;
   text: string;
+  query_type: "text" | "image";
   suggestions: SearchResult[];
 }
 
-export interface BrollSuggestionRequest {
-  transcript: string;
-  suggestions_per_segment?: number;
-  threshold?: number;
-  unique_scenes?: boolean;
+export interface SmartSearchParams {
+  queries: QueryItem[];
+  images: File[];
+  segment: boolean;
+  unique_scenes: boolean;
+  limit: number;
+  threshold: number;
 }
 
-export interface BrollSuggestionResponse {
-  segments: BrollSegment[];
-  processing_time_ms: number;
+export interface SmartSearchResponse {
+  segments: SearchSegment[];
+  query_time_ms: number;
+  segmented: boolean;
   unique_mode: boolean;
-}
-
-export interface SearchRequest {
-  query_type: "text" | "image";
-  query?: string;
-  image_base64?: string;
-  limit?: number;
-  offset?: number;
-  threshold?: number;
-  exclude_scene_ids?: string[];
 }
 
 export interface HealthStatus {

@@ -16,9 +16,23 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useVideos, useDeleteVideos, useSelection } from "@/lib/hooks";
-import { revalidateVideos, revalidateStats, revalidateScenes } from "@/app/actions";
+import {
+  revalidateVideos,
+  revalidateStats,
+  revalidateScenes,
+} from "@/app/actions";
 import { getVideoThumbnailUrl } from "@/lib/api";
-import { Loader2, Trash2, Film, Clock, CheckSquare, Square, X, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  Loader2,
+  Trash2,
+  Film,
+  Clock,
+  CheckSquare,
+  Square,
+  X,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import type { Video, VideoList } from "@/lib/types";
 
@@ -33,7 +47,11 @@ const PAGE_SIZE = 24;
 
 export function VideosClient({ initialData }: { initialData: VideoList }) {
   const [page, setPage] = useState(0);
-  const { data, isLoading, isFetching } = useVideos(PAGE_SIZE, page * PAGE_SIZE, { initialData });
+  const { data, isLoading, isFetching } = useVideos(
+    PAGE_SIZE,
+    page * PAGE_SIZE,
+    { initialData },
+  );
   const videos = data?.videos || initialData.videos;
   const total = data?.total ?? initialData.total;
   const totalPages = Math.ceil(total / PAGE_SIZE);
@@ -47,7 +65,8 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
   }, [isFetching, data, page]);
 
   // Show loading state on initial load or when navigating to a different page
-  const showLoading = isLoading || (isFetching && loadedPageRef.current !== page);
+  const showLoading =
+    isLoading || (isFetching && loadedPageRef.current !== page);
 
   const deleteVideos = useDeleteVideos();
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -117,7 +136,11 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={selection.isAllSelected ? selection.clearSelection : selection.selectAll}
+                onClick={
+                  selection.isAllSelected
+                    ? selection.clearSelection
+                    : selection.selectAll
+                }
               >
                 {selection.isAllSelected ? (
                   <>
@@ -145,13 +168,15 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
-                <span className="text-sm text-muted-foreground min-w-[80px] text-center">
+                <span className="text-sm text-muted-foreground min-w-20 text-center">
                   Page {page + 1} of {totalPages}
                 </span>
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+                  onClick={() =>
+                    setPage((p) => Math.min(totalPages - 1, p + 1))
+                  }
                   disabled={page >= totalPages - 1}
                 >
                   <ChevronRight className="h-4 w-4" />
@@ -164,44 +189,38 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
             {videos.map((video) => (
               <Card
                 key={video.id}
-                className={`overflow-hidden transition-all ${
-                  selection.isSelected(video.id)
-                    ? "ring-2 ring-primary"
-                    : ""
+                className={`gap-2 py-2 overflow-hidden transition-all ${
+                  selection.isSelected(video.id) ? "ring-2 ring-primary" : ""
                 }`}
               >
-                <div className="relative">
-                  <Link href={`/videos/${video.id}`}>
-                    <div className="aspect-video bg-muted relative">
-                      {video.scene_count > 0 ? (
-                        <Image
-                          src={getVideoThumbnailUrl(video.id)}
-                          alt={video.filename}
-                          fill
-                          className="object-cover"
-                          unoptimized
-                        />
-                      ) : (
-                        <div className="flex h-full items-center justify-center">
-                          <Film className="h-12 w-12 text-muted-foreground" />
-                        </div>
-                      )}
-                    </div>
-                  </Link>
-                  <div className="absolute top-2 left-2">
-                    <Checkbox
-                      checked={selection.isSelected(video.id)}
-                      onCheckedChange={() => selection.toggle(video.id)}
-                      className="h-5 w-5 bg-background/80 backdrop-blur-sm"
-                    />
-                  </div>
+                <div className="px-3 pt-2">
+                  <Checkbox
+                    checked={selection.isSelected(video.id)}
+                    onCheckedChange={() => selection.toggle(video.id)}
+                    className="h-5 w-5"
+                  />
                 </div>
-                <CardContent className="p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <Link href={`/videos/${video.id}`} className="flex-1 min-w-0">
-                      <h3 className="font-medium truncate">{video.filename}</h3>
-                    </Link>
+                <Link href={`/videos/${video.id}`}>
+                  <div className="aspect-video bg-muted relative">
+                    {video.scene_count > 0 ? (
+                      <Image
+                        src={getVideoThumbnailUrl(video.id)}
+                        alt={video.filename}
+                        fill
+                        className="object-cover"
+                        unoptimized
+                      />
+                    ) : (
+                      <div className="flex h-full items-center justify-center">
+                        <Film className="h-12 w-12 text-muted-foreground" />
+                      </div>
+                    )}
                   </div>
+                </Link>
+                <CardContent className="p-4">
+                  <Link href={`/videos/${video.id}`} className="block min-w-0">
+                    <h3 className="font-medium truncate">{video.filename}</h3>
+                  </Link>
                   <div className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
                     <Clock className="h-3 w-3" />
                     {formatDuration(video.duration_seconds)}
@@ -214,8 +233,8 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
                         video.status === "completed"
                           ? "default"
                           : video.status === "failed"
-                          ? "destructive"
-                          : "secondary"
+                            ? "destructive"
+                            : "secondary"
                       }
                     >
                       {video.status}
@@ -244,7 +263,10 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowDeleteDialog(false)}>
+            <Button
+              variant="outline"
+              onClick={() => setShowDeleteDialog(false)}
+            >
               Cancel
             </Button>
             <Button
@@ -255,7 +277,8 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
               {deleteVideos.isPending ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : null}
-              Delete {selection.selectedCount} Video{selection.selectedCount !== 1 ? "s" : ""}
+              Delete {selection.selectedCount} Video
+              {selection.selectedCount !== 1 ? "s" : ""}
             </Button>
           </DialogFooter>
         </DialogContent>

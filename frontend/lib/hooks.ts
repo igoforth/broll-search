@@ -200,15 +200,9 @@ export function useStartEmbed() {
   };
 }
 
-export function useSearch() {
+export function useSmartSearch() {
   return useMutation({
-    mutationFn: api.searchScenes,
-  });
-}
-
-export function useSuggestBroll() {
-  return useMutation({
-    mutationFn: api.suggestBroll,
+    mutationFn: api.smartSearch,
   });
 }
 

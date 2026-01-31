@@ -9,7 +9,6 @@ import {
   Home,
   Layers,
   Search,
-  FileText,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -18,8 +17,7 @@ export const navItems = [
   { href: "/videos", label: "Videos", icon: Film },
   { href: "/scenes", label: "Scenes", icon: Layers },
   { href: "/jobs", label: "Jobs", icon: Briefcase },
-  { href: "/search", label: "Search", icon: Search },
-  { href: "/broll-tool", label: "B-Roll Tool", icon: FileText },
+  { href: "/search", label: "Smart Search", icon: Search },
 ];
 
 export function Sidebar() {

@@ -4,8 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Upload, Search, Scissors, Image as ImageIcon } from "lucide-react";
-import { Input } from "@/components/ui/input";
+import { Upload, Search } from "lucide-react";
 import { getCachedStats, getCachedJobs } from "@/lib/cache";
 import {
   PipelineActions,
@@ -58,21 +57,12 @@ export default async function Dashboard() {
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-2xl font-bold">Dashboard</h1>
-        <form action="/search" className="flex items-center gap-2">
-          <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              name="q"
-              placeholder="Search scenes..."
-              className="w-48 pl-8 md:w-64"
-            />
-          </div>
-          <Button asChild variant="outline" size="icon" className="shrink-0">
-            <Link href="/search?mode=image">
-              <ImageIcon className="h-4 w-4" />
-            </Link>
-          </Button>
-        </form>
+        <Button asChild variant="outline" size="sm">
+          <Link href="/search">
+            <Search className="mr-2 h-4 w-4" />
+            Smart Search
+          </Link>
+        </Button>
       </div>
 
       <Suspense fallback={<StatsCardsSkeleton />}>
@@ -150,13 +140,7 @@ export default async function Dashboard() {
                 <Button asChild variant="ghost" className="justify-start">
                   <Link href="/search">
                     <Search className="mr-2 h-4 w-4" />
-                    Search Scenes
-                  </Link>
-                </Button>
-                <Button asChild variant="ghost" className="justify-start">
-                  <Link href="/broll-tool">
-                    <Scissors className="mr-2 h-4 w-4" />
-                    B-Roll Tool
+                    Smart Search
                   </Link>
                 </Button>
               </div>

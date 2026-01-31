@@ -1,14 +1,13 @@
 import {
-  BrollSuggestionRequest,
-  BrollSuggestionResponse,
-  SearchRequest,
+  SmartSearchParams,
+  SmartSearchResponse,
   DeleteResponse,
   HealthStatus,
   Job,
   JobList,
   Scene,
+  SceneDetail,
   SceneList,
-  SearchResponse,
   Stats,
   Video,
   VideoDetail,
@@ -117,7 +116,7 @@ export async function getScenes(params: {
   return request(`/scenes${buildQuery(params)}`);
 }
 
-export async function getScene(sceneId: string): Promise<Scene> {
+export async function getScene(sceneId: string): Promise<SceneDetail> {
   return request(`/scenes/${sceneId}`);
 }
 
@@ -154,22 +153,26 @@ export async function cancelJob(jobId: string): Promise<{ job_id: string; status
   });
 }
 
-export async function searchScenes(
-  params: SearchRequest
-): Promise<SearchResponse> {
-  return request("/search", {
-    method: "POST",
-    body: JSON.stringify(params),
-  });
-}
+export async function smartSearch(
+  params: SmartSearchParams
+): Promise<SmartSearchResponse> {
+  const formData = new FormData();
+  formData.append("queries", JSON.stringify(params.queries));
+  formData.append("segment", String(params.segment));
+  formData.append("unique_scenes", String(params.unique_scenes));
+  formData.append("limit", String(params.limit));
+  formData.append("threshold", String(params.threshold));
+  for (const image of params.images) {
+    formData.append("images", image);
+  }
 
-export async function suggestBroll(
-  params: BrollSuggestionRequest
-): Promise<BrollSuggestionResponse> {
-  return request("/suggest-broll", {
-    method: "POST",
-    body: JSON.stringify(params),
-  });
+  const url = `${API_BASE}/search`;
+  const response = await fetch(url, { method: "POST", body: formData });
+  if (!response.ok) {
+    const error = await response.text();
+    throw new Error(error || `Request failed: ${response.status}`);
+  }
+  return response.json();
 }
 
 // Asset URLs are always client-relative since they're rendered in HTML for browser fetch

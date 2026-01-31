@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -32,7 +33,7 @@ import {
 } from "lucide-react";
 import type { SceneList } from "@/lib/types";
 
-const STATUSES = ["pending", "captioned", "embedded", "complete"];
+const STATUSES = ["pending", "transcribed", "captioned", "complete"];
 const PAGE_SIZE = 24;
 
 function formatTime(seconds: number) {
@@ -157,7 +158,7 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
             size="sm"
             onClick={() => setStatusFilter(status)}
           >
-            {status}
+            {status.charAt(0).toUpperCase() + status.slice(1)}
           </Button>
         ))}
       </div>
@@ -233,43 +234,55 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
             {scenes.map((scene) => (
               <Card
                 key={scene.id}
-                className={`overflow-hidden transition-all ${
+                className={`gap-2 py-2 overflow-hidden transition-all ${
                   selection.isSelected(scene.id) ? "ring-2 ring-primary" : ""
                 }`}
               >
-                <div className="relative">
-                  <Link
-                    href={`/scenes/${scene.id}`}
-                    className="aspect-video bg-muted cursor-pointer relative block"
-                  >
-                    <Image
-                      src={getThumbnailUrl(scene.id)}
-                      alt={`Scene ${scene.scene_index}`}
-                      fill
-                      className="object-cover"
-                      unoptimized
-                    />
-                    <div className="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-2 py-1 rounded flex items-center gap-1">
-                      <Clock className="h-3 w-3" />
-                      {scene.duration.toFixed(1)}s
-                    </div>
-                  </Link>
-                  <div className="absolute top-2 left-2">
-                    <Checkbox
-                      checked={selection.isSelected(scene.id)}
-                      onCheckedChange={() => selection.toggle(scene.id)}
-                      className="h-5 w-5 bg-background/80 backdrop-blur-sm"
-                    />
-                  </div>
+                <div className="px-3 pt-2">
+                  <Checkbox
+                    checked={selection.isSelected(scene.id)}
+                    onCheckedChange={() => selection.toggle(scene.id)}
+                    className="h-5 w-5"
+                  />
                 </div>
+                <Link
+                  href={`/scenes/${scene.id}`}
+                  className="aspect-video bg-muted cursor-pointer relative block"
+                >
+                  <Image
+                    src={getThumbnailUrl(scene.id)}
+                    alt={`Scene ${scene.scene_index}`}
+                    fill
+                    className="object-cover"
+                    unoptimized
+                  />
+                  <div className="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-2 py-1 rounded flex items-center gap-1">
+                    <Clock className="h-3 w-3" />
+                    {scene.duration.toFixed(1)}s
+                  </div>
+                </Link>
                 <CardContent className="p-3">
                   <p className="text-sm font-medium truncate">
                     {scene.video_filename}
                   </p>
-                  <p className="text-xs text-muted-foreground">
-                    Scene {scene.scene_index + 1} -{" "}
-                    {formatTime(scene.start_time)}
-                  </p>
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <span>
+                      Scene {scene.scene_index + 1} -{" "}
+                      {formatTime(scene.start_time)}
+                    </span>
+                    <Badge
+                      variant={
+                        scene.processing_status === "complete"
+                          ? "default"
+                          : scene.processing_status === "pending"
+                            ? "outline"
+                            : "secondary"
+                      }
+                    >
+                      {scene.processing_status.charAt(0).toUpperCase() +
+                        scene.processing_status.slice(1)}
+                    </Badge>
+                  </div>
                   {scene.caption && (
                     <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
                       {scene.caption}

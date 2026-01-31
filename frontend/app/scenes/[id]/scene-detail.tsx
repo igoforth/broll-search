@@ -6,7 +6,7 @@ import { useScene, useDeleteScenes } from "@/lib/hooks";
 import { revalidateScenes, revalidateStats } from "@/app/actions";
 import { getThumbnailUrl, getDownloadUrl } from "@/lib/api";
 import { Download, Trash2, Loader2 } from "lucide-react";
-import type { Scene } from "@/lib/types";
+import type { SceneDetail as SceneDetailType } from "@/lib/types";
 
 function formatTime(seconds: number) {
   const mins = Math.floor(seconds / 60);
@@ -14,7 +14,7 @@ function formatTime(seconds: number) {
   return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 
-export function SceneDetail({ initialData }: { initialData: Scene }) {
+export function SceneDetail({ initialData }: { initialData: SceneDetailType }) {
   const { data: scene } = useScene(initialData.id);
   const deleteScenes = useDeleteScenes();
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -64,6 +64,13 @@ export function SceneDetail({ initialData }: { initialData: Scene }) {
         </div>
       </div>
 
+      {display.transcript && (
+        <div>
+          <p className="text-sm text-muted-foreground">Transcript</p>
+          <p className="text-sm">{display.transcript}</p>
+        </div>
+      )}
+
       {display.caption && (
         <div>
           <p className="text-sm text-muted-foreground">Caption</p>
@@ -82,7 +89,7 @@ export function SceneDetail({ initialData }: { initialData: Scene }) {
           variant={confirmDelete ? "destructive" : "outline"}
           onClick={handleDelete}
           disabled={deleteScenes.isPending}
-          className="min-w-[100px]"
+          className="min-w-25"
         >
           {deleteScenes.isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" />
