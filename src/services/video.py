@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from pathlib import Path
 from uuid import UUID
 
@@ -226,3 +227,73 @@ async def extract_audio_bytes(
         raise RuntimeError(f"ffmpeg audio extraction failed: {stderr.decode()}")
 
     return stdout
+
+
+# Text-based subtitle codecs that can be extracted as plain text
+_TEXT_SUBTITLE_CODECS = {
+    "srt", "subrip", "ass", "ssa", "mov_text", "webvtt", "text",
+}
+
+# Regex to strip SRT formatting: sequence numbers, timestamps, and tags
+_SRT_STRIP = re.compile(
+    r"^\d+$|^\d{2}:\d{2}:\d{2}[.,]\d{3}\s*-->.*$|<[^>]+>",
+    re.MULTILINE,
+)
+
+
+async def find_subtitle_stream(video_path: Path) -> int | None:
+    """Return the index of the first text-based subtitle stream, or None."""
+    proc = await asyncio.create_subprocess_exec(
+        "ffprobe",
+        "-v", "quiet",
+        "-print_format", "json",
+        "-show_streams",
+        "-select_streams", "s",
+        str(video_path),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, _ = await proc.communicate()
+    if proc.returncode != 0:
+        return None
+
+    data = json.loads(stdout.decode())
+    for stream in data.get("streams", []):
+        codec = stream.get("codec_name", "").lower()
+        if codec in _TEXT_SUBTITLE_CODECS:
+            return int(stream["index"])
+    return None
+
+
+async def extract_subtitles(
+    video_path: Path,
+    start_time: float,
+    end_time: float,
+    stream_index: int,
+) -> str | None:
+    """Extract subtitle text for a time range, returning cleaned plain text.
+
+    Returns None if no subtitle text exists in the given range.
+    """
+    duration = end_time - start_time
+
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg",
+        "-ss", str(start_time),
+        "-t", str(duration),
+        "-i", str(video_path),
+        "-map", f"0:{stream_index}",
+        "-f", "srt",
+        "pipe:1",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, _ = await proc.communicate()
+    if proc.returncode != 0:
+        return None
+
+    raw = stdout.decode("utf-8", errors="replace")
+    cleaned = _SRT_STRIP.sub("", raw)
+    lines = [line.strip() for line in cleaned.splitlines() if line.strip()]
+    text = " ".join(lines)
+    return text if text else None
