@@ -39,14 +39,9 @@ class JobStatusResponse(BaseModel):
     error: str | None
 
 
-class SearchRequest(BaseModel):
-    query_type: Literal["text", "image"]
-    query: str | None = None
-    image_base64: str | None = None
-    limit: int = Field(default=20, ge=1, le=100)
-    offset: int = Field(default=0, ge=0)
-    threshold: float = Field(default=0.2, ge=0.0, le=1.0)
-    exclude_scene_ids: list[str] = Field(default_factory=list)
+class QueryItem(BaseModel):
+    type: Literal["text", "image"]
+    text: str | None = None
 
 
 class SearchResult(BaseModel):
@@ -61,10 +56,18 @@ class SearchResult(BaseModel):
     thumbnail_url: str
 
 
-class SearchResponse(BaseModel):
-    results: list[SearchResult]
-    total: int
+class SearchSegment(BaseModel):
+    segment_index: int
+    text: str
+    query_type: Literal["text", "image"]
+    suggestions: list[SearchResult]
+
+
+class SmartSearchResponse(BaseModel):
+    segments: list[SearchSegment]
     query_time_ms: float
+    segmented: bool
+    unique_mode: bool
 
 
 class SceneResponse(BaseModel):
@@ -76,8 +79,13 @@ class SceneResponse(BaseModel):
     end_time: float
     duration: float
     caption: str | None
+    processing_status: str
     thumbnail_url: str
     download_url: str
+
+
+class SceneDetailResponse(SceneResponse):
+    transcript: str | None
 
 
 class VideoResponse(BaseModel):
@@ -134,24 +142,6 @@ class StatsResponse(BaseModel):
     jobs_queued: int
     jobs_running: int
 
-
-class BrollSegment(BaseModel):
-    segment_index: int
-    text: str
-    suggestions: list[SearchResult]
-
-
-class BrollSuggestionRequest(BaseModel):
-    transcript: str
-    suggestions_per_segment: int = Field(default=5, ge=1, le=20)
-    threshold: float = Field(default=0.2, ge=0.0, le=1.0)
-    unique_scenes: bool = Field(default=False)
-
-
-class BrollSuggestionResponse(BaseModel):
-    segments: list[BrollSegment]
-    processing_time_ms: float
-    unique_mode: bool = False
 
 
 class DeleteRequest(BaseModel):

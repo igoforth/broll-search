@@ -1,3 +1,4 @@
+import json
 import logging
 import time
 from pathlib import Path
@@ -5,7 +6,7 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 import aiofiles
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 
 from sqlalchemy import func, select
@@ -13,9 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.api.schemas import (
-    BrollSegment,
-    BrollSuggestionRequest,
-    BrollSuggestionResponse,
     DeleteRequest,
     DeleteResponse,
     HealthResponse,
@@ -23,11 +21,13 @@ from src.api.schemas import (
     JobRequest,
     JobResponse,
     JobStatusResponse,
+    QueryItem,
+    SceneDetailResponse,
     SceneListResponse,
     SceneResponse,
-    SearchRequest,
-    SearchResponse,
     SearchResult,
+    SearchSegment,
+    SmartSearchResponse,
     StatsResponse,
     VideoDetailResponse,
     VideoListResponse,
@@ -145,48 +145,179 @@ async def cancel_job(job_id: str):
     )
 
 
-@router.post("/search", response_model=SearchResponse)
+@router.post("/search", response_model=SmartSearchResponse)
 async def search(
-    request: SearchRequest,
     session: Annotated[AsyncSession, Depends(get_session)],
+    queries: Annotated[str, Form()],
+    segment: Annotated[bool, Form()] = False,
+    unique_scenes: Annotated[bool, Form()] = False,
+    limit: Annotated[int, Form()] = 5,
+    threshold: Annotated[float, Form()] = 0.2,
+    images: Annotated[list[UploadFile], File()] = [],
 ):
     start_time = time.time()
 
-    if request.query_type == "text":
-        if not request.query:
-            raise HTTPException(status_code=400, detail="query is required for text search")
-        query = request.query
-    else:
-        if not request.image_base64:
-            raise HTTPException(status_code=400, detail="image_base64 is required for image search")
-        query = request.image_base64
+    # Parse and validate queries
+    try:
+        raw_queries = json.loads(queries)
+        query_items = [QueryItem(**q) for q in raw_queries]
+    except (json.JSONDecodeError, Exception) as e:
+        raise HTTPException(status_code=400, detail=f"Invalid queries JSON: {e}")
 
-    results, total = await search_scenes(
-        session,
-        query=query,
-        query_type=request.query_type,
-        limit=request.limit,
-        offset=request.offset,
-        threshold=request.threshold,
-        exclude_scene_ids=request.exclude_scene_ids or None,
-    )
+    if not query_items:
+        raise HTTPException(status_code=400, detail="At least one query item is required")
+
+    image_count = sum(1 for q in query_items if q.type == "image")
+    if image_count != len(images):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Expected {image_count} image files, got {len(images)}",
+        )
+
+    # Validate text items have text
+    for q in query_items:
+        if q.type == "text" and not q.text:
+            raise HTTPException(status_code=400, detail="Text query items require a text field")
+
+    # Read image files into bytes, map to image items in order
+    image_bytes_list: list[bytes] = []
+    for img_file in images:
+        image_bytes_list.append(await img_file.read())
+
+    # Build resolved query list maintaining document order
+    resolved: list[tuple[str, str | bytes]] = []  # (type, data)
+    image_idx = 0
+    for q in query_items:
+        if q.type == "text":
+            resolved.append(("text", q.text))
+        else:
+            resolved.append(("image", image_bytes_list[image_idx]))
+            image_idx += 1
+
+    # If segmenting, expand text items into sentences
+    if segment:
+        expanded: list[tuple[str, str | bytes]] = []
+        for qtype, data in resolved:
+            if qtype == "text":
+                sentences = segment_transcript(data)
+                for sentence in sentences:
+                    expanded.append(("text", sentence))
+            else:
+                expanded.append(("image", data))
+        resolved = expanded
+
+    # Separate text and image queries (preserving indices)
+    text_queries = [(i, data) for i, (qtype, data) in enumerate(resolved) if qtype == "text"]
+    image_queries = [(i, data) for i, (qtype, data) in enumerate(resolved) if qtype == "image"]
+
+    segments_out: list[SearchSegment] = [None] * len(resolved)  # type: ignore[list-item]
+
+    if not unique_scenes or not segment:
+        # Non-unique: search each query independently
+        for idx, (qtype, data) in enumerate(resolved):
+            results, _ = await search_scenes(
+                session,
+                query=data,
+                query_type=qtype,
+                limit=limit,
+                threshold=threshold,
+            )
+            label = data if qtype == "text" else f"[Image {sum(1 for j, _ in image_queries if j <= idx)}]"
+            segments_out[idx] = SearchSegment(
+                segment_index=idx,
+                text=label if isinstance(label, str) else "[Image]",
+                query_type=qtype,
+                suggestions=[
+                    SearchResult(**r, thumbnail_url=f"/scenes/{r['scene_id']}/thumbnail")
+                    for r in results
+                ],
+            )
+    else:
+        # Unique mode for text queries
+        if text_queries:
+            candidates_per = limit * 3
+            segment_candidates: list[list[dict]] = []
+
+            for _, data in text_queries:
+                results, _ = await search_scenes(
+                    session,
+                    query=data,
+                    query_type="text",
+                    limit=candidates_per,
+                    threshold=threshold,
+                )
+                segment_candidates.append(results)
+
+            # Assign each scene to its best-matching text segment
+            scene_best: dict[str, tuple[int, float, dict]] = {}
+            for local_idx, candidates in enumerate(segment_candidates):
+                for scene in candidates:
+                    sid = scene["scene_id"]
+                    score = scene["similarity_score"]
+                    if sid not in scene_best or score > scene_best[sid][1]:
+                        scene_best[sid] = (local_idx, score, scene)
+
+            # Group by segment
+            grouped: dict[int, list[dict]] = {i: [] for i in range(len(text_queries))}
+            for sid, (local_idx, score, scene) in scene_best.items():
+                grouped[local_idx].append(scene)
+
+            # Build text segments
+            for local_idx, (global_idx, data) in enumerate(text_queries):
+                scenes = grouped[local_idx]
+                scenes.sort(key=lambda s: s["similarity_score"], reverse=True)
+                scenes = scenes[:limit]
+                segments_out[global_idx] = SearchSegment(
+                    segment_index=global_idx,
+                    text=data,
+                    query_type="text",
+                    suggestions=[
+                        SearchResult(**s, thumbnail_url=f"/scenes/{s['scene_id']}/thumbnail")
+                        for s in scenes
+                    ],
+                )
+
+        # Collect all used scene IDs from text results for image dedup
+        used_ids: list[str] = []
+        for seg in segments_out:
+            if seg is not None:
+                used_ids.extend(s.scene_id for s in seg.suggestions)
+
+        # Image queries with exclusion
+        img_counter = 0
+        for global_idx, data in image_queries:
+            img_counter += 1
+            results, _ = await search_scenes(
+                session,
+                query=data,
+                query_type="image",
+                limit=limit,
+                threshold=threshold,
+                exclude_scene_ids=used_ids or None,
+            )
+            segments_out[global_idx] = SearchSegment(
+                segment_index=global_idx,
+                text=f"[Image {img_counter}]" if len(image_queries) > 1 else "[Image]",
+                query_type="image",
+                suggestions=[
+                    SearchResult(**r, thumbnail_url=f"/scenes/{r['scene_id']}/thumbnail")
+                    for r in results
+                ],
+            )
+            # Add image results to used_ids for subsequent images
+            used_ids.extend(r["scene_id"] for r in results)
 
     query_time_ms = (time.time() - start_time) * 1000
 
-    return SearchResponse(
-        results=[
-            SearchResult(
-                **r,
-                thumbnail_url=f"/scenes/{r['scene_id']}/thumbnail",
-            )
-            for r in results
-        ],
-        total=total,
+    return SmartSearchResponse(
+        segments=[s for s in segments_out if s is not None],
         query_time_ms=query_time_ms,
+        segmented=segment,
+        unique_mode=unique_scenes and segment,
     )
 
 
-@router.get("/scenes/{scene_id}", response_model=SceneResponse)
+@router.get("/scenes/{scene_id}", response_model=SceneDetailResponse)
 async def get_scene(
     scene_id: UUID,
     session: Annotated[AsyncSession, Depends(get_session)],
@@ -200,7 +331,7 @@ async def get_scene(
 
     scene, video_filename = row
 
-    return SceneResponse(
+    return SceneDetailResponse(
         id=str(scene.id),
         video_id=str(scene.video_id),
         video_filename=video_filename,
@@ -209,6 +340,8 @@ async def get_scene(
         end_time=scene.end_time,
         duration=scene.duration,
         caption=scene.caption,
+        processing_status=scene.processing_status,
+        transcript=scene.transcript,
         thumbnail_url=f"/scenes/{scene.id}/thumbnail",
         download_url=f"/scenes/{scene.id}/download",
     )
@@ -386,6 +519,7 @@ async def get_video(
                 end_time=scene.end_time,
                 duration=scene.duration,
                 caption=scene.caption,
+                processing_status=scene.processing_status,
                 thumbnail_url=f"/scenes/{scene.id}/thumbnail",
                 download_url=f"/scenes/{scene.id}/download",
             )
@@ -495,6 +629,7 @@ async def list_scenes(
                 end_time=scene.end_time,
                 duration=scene.duration,
                 caption=scene.caption,
+                processing_status=scene.processing_status,
                 thumbnail_url=f"/scenes/{scene.id}/thumbnail",
                 download_url=f"/scenes/{scene.id}/download",
             )
@@ -599,98 +734,3 @@ async def get_stats(
     )
 
 
-@router.post("/suggest-broll", response_model=BrollSuggestionResponse)
-async def suggest_broll(
-    request: BrollSuggestionRequest,
-    session: Annotated[AsyncSession, Depends(get_session)],
-):
-    start_time = time.time()
-
-    segments = segment_transcript(request.transcript)
-
-    if not request.unique_scenes:
-        # Standard mode: each segment gets independent results
-        results: list[BrollSegment] = []
-        for idx, segment_text in enumerate(segments):
-            search_results, _ = await search_scenes(
-                session,
-                query=segment_text,
-                query_type="text",
-                limit=request.suggestions_per_segment,
-                threshold=request.threshold,
-            )
-            results.append(
-                BrollSegment(
-                    segment_index=idx,
-                    text=segment_text,
-                    suggestions=[
-                        SearchResult(
-                            **r,
-                            thumbnail_url=f"/scenes/{r['scene_id']}/thumbnail",
-                        )
-                        for r in search_results
-                    ],
-                )
-            )
-    else:
-        # Unique mode: assign each scene to its highest-scoring segment
-        # Step 1: Search all segments, fetch extra candidates for assignment
-        candidates_per_segment = request.suggestions_per_segment * 3
-        segment_candidates: list[list[dict]] = []
-
-        for segment_text in segments:
-            search_results, _ = await search_scenes(
-                session,
-                query=segment_text,
-                query_type="text",
-                limit=candidates_per_segment,
-                threshold=request.threshold,
-            )
-            segment_candidates.append(search_results)
-
-        # Step 2: For each scene, find its best segment (highest similarity)
-        # scene_id -> (best_segment_idx, best_score, scene_data)
-        scene_best_segment: dict[str, tuple[int, float, dict]] = {}
-
-        for seg_idx, candidates in enumerate(segment_candidates):
-            for scene in candidates:
-                scene_id = scene["scene_id"]
-                score = scene["similarity_score"]
-                if scene_id not in scene_best_segment:
-                    scene_best_segment[scene_id] = (seg_idx, score, scene)
-                elif score > scene_best_segment[scene_id][1]:
-                    scene_best_segment[scene_id] = (seg_idx, score, scene)
-
-        # Step 3: Group scenes by their assigned segment
-        segment_scenes: dict[int, list[dict]] = {i: [] for i in range(len(segments))}
-        for scene_id, (seg_idx, score, scene) in scene_best_segment.items():
-            segment_scenes[seg_idx].append(scene)
-
-        # Step 4: Sort each segment's scenes by similarity and limit
-        results = []
-        for idx, segment_text in enumerate(segments):
-            scenes = segment_scenes[idx]
-            scenes.sort(key=lambda s: s["similarity_score"], reverse=True)
-            scenes = scenes[: request.suggestions_per_segment]
-
-            results.append(
-                BrollSegment(
-                    segment_index=idx,
-                    text=segment_text,
-                    suggestions=[
-                        SearchResult(
-                            **s,
-                            thumbnail_url=f"/scenes/{s['scene_id']}/thumbnail",
-                        )
-                        for s in scenes
-                    ],
-                )
-            )
-
-    processing_time_ms = (time.time() - start_time) * 1000
-
-    return BrollSuggestionResponse(
-        segments=results,
-        processing_time_ms=processing_time_ms,
-        unique_mode=request.unique_scenes,
-    )
