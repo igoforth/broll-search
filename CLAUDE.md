@@ -154,7 +154,6 @@ EMBEDDING_DIM=1024                     # Jina CLIP v2 output dimension
 # Processing
 SCENE_THRESHOLD=27.0          # PySceneDetect content threshold
 KEYFRAME_POSITION=middle      # Extract from: start, middle, end of scene
-DELETE_INTERMEDIATES=true     # Clean up intermediate clips after captioning
 MAX_CONCURRENT_JOBS=4
 ```
 
@@ -630,7 +629,6 @@ CLIP_MODEL=jinaai/jina-clip-v2
 EMBEDDING_DIM=1024
 
 SCENE_THRESHOLD=27.0
-DELETE_INTERMEDIATES=true
 MAX_CONCURRENT_JOBS=4
 ```
 
