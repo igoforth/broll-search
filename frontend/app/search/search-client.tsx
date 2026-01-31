@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import NextImage from "next/image";
 import { useDropzone } from "react-dropzone";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,12 +24,26 @@ function formatTime(seconds: number) {
   return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 
-export function SearchClient() {
-  const [textQuery, setTextQuery] = useState("");
+export function SearchClient({
+  initialQuery,
+  initialMode = "text",
+}: {
+  initialQuery?: string;
+  initialMode?: "text" | "image";
+}) {
+  const [textQuery, setTextQuery] = useState(initialQuery ?? "");
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imageBase64, setImageBase64] = useState<string | null>(null);
   const [selectedResult, setSelectedResult] = useState<SearchResult | null>(null);
   const search = useSearch();
+  const didAutoSearch = useRef(false);
+
+  useEffect(() => {
+    if (initialQuery && !didAutoSearch.current) {
+      didAutoSearch.current = true;
+      search.mutate({ query_type: "text", query: initialQuery, limit: 20 });
+    }
+  }, [initialQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onDrop = useCallback((acceptedFiles: File[]) => {
     const file = acceptedFiles[0];
@@ -74,7 +88,7 @@ export function SearchClient() {
 
   return (
     <>
-      <Tabs defaultValue="text">
+      <Tabs defaultValue={initialMode}>
         <TabsList>
           <TabsTrigger value="text">
             <Search className="mr-2 h-4 w-4" />

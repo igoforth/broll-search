@@ -1,19 +1,7 @@
 import { Suspense } from "react";
-import { cacheTag } from "next/cache";
-import { getVideos } from "@/lib/api";
+import { getCachedVideos } from "@/lib/cache";
 import { VideosClient } from "./videos-client";
 import { Loader2 } from "lucide-react";
-import type { VideoList } from "@/lib/types";
-
-async function getCachedVideos(): Promise<VideoList> {
-  "use cache";
-  cacheTag("videos-list");
-  try {
-    return await getVideos(24, 0);
-  } catch {
-    return { videos: [], total: 0 };
-  }
-}
 
 async function VideosContent() {
   const videos = await getCachedVideos();

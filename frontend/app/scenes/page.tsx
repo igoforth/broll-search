@@ -1,21 +1,7 @@
 import { Suspense } from "react";
-import { cacheTag } from "next/cache";
-import { getScenes } from "@/lib/api";
+import { getCachedScenes } from "@/lib/cache";
 import { ScenesClient } from "./scenes-client";
 import { Loader2 } from "lucide-react";
-
-async function getCachedScenes(status?: string) {
-  "use cache";
-  cacheTag("scenes");
-  try {
-    return await getScenes({
-      processing_status: status || undefined,
-      limit: 24,
-    });
-  } catch {
-    return { scenes: [], total: 0 };
-  }
-}
 
 async function ScenesContent({
   searchParams,

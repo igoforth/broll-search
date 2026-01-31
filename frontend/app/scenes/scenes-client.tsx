@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -15,7 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useScenes, useDeleteScenes, useSelection } from "@/lib/hooks";
-import { revalidateScenes } from "@/app/actions";
+import { revalidateScenes, revalidateStats } from "@/app/actions";
 import { getThumbnailUrl, getDownloadUrl } from "@/lib/api";
 import {
   Loader2,
@@ -29,7 +30,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import type { Scene, SceneList } from "@/lib/types";
+import type { SceneList } from "@/lib/types";
 
 const STATUSES = ["pending", "captioned", "embedded", "complete"];
 const PAGE_SIZE = 24;
@@ -46,9 +47,7 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
   const statusFilter = searchParams.get("status") || "";
   const [page, setPage] = useState(0);
 
-  const [selectedScene, setSelectedScene] = useState<Scene | null>(null);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const { data, isLoading, isFetching } = useScenes(
     {
@@ -56,7 +55,7 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
       limit: PAGE_SIZE,
       offset: page * PAGE_SIZE,
     },
-    { initialData }
+    { initialData },
   );
 
   // Track the last successfully loaded page to detect page transitions
@@ -68,7 +67,8 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
   }, [isFetching, data, page]);
 
   // Show loading state on initial load or when navigating to a different page
-  const showLoading = isLoading || (isFetching && loadedPageRef.current !== page);
+  const showLoading =
+    isLoading || (isFetching && loadedPageRef.current !== page);
 
   const deleteScenes = useDeleteScenes();
   const selection = useSelection(data?.scenes);
@@ -90,24 +90,9 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
       await deleteScenes.mutateAsync(idsToDelete);
       selection.clearSelection();
       setShowDeleteDialog(false);
-      await revalidateScenes();
+      await revalidateScenes(idsToDelete);
+      await revalidateStats();
     }
-  };
-
-  const handleSingleDelete = async (scene: Scene) => {
-    if (!confirmDelete) {
-      setConfirmDelete(true);
-      return;
-    }
-    await deleteScenes.mutateAsync([scene.id]);
-    setSelectedScene(null);
-    setConfirmDelete(false);
-    await revalidateScenes();
-  };
-
-  const handleClosePreview = () => {
-    setSelectedScene(null);
-    setConfirmDelete(false);
   };
 
   const handleBulkDownload = () => {
@@ -227,13 +212,15 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
-                <span className="text-sm text-muted-foreground min-w-[80px] text-center">
+                <span className="text-sm text-muted-foreground min-w-20 text-center">
                   Page {page + 1} of {totalPages}
                 </span>
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+                  onClick={() =>
+                    setPage((p) => Math.min(totalPages - 1, p + 1))
+                  }
                   disabled={page >= totalPages - 1}
                 >
                   <ChevronRight className="h-4 w-4" />
@@ -251,9 +238,9 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
                 }`}
               >
                 <div className="relative">
-                  <div
-                    className="aspect-video bg-muted cursor-pointer relative"
-                    onClick={() => setSelectedScene(scene)}
+                  <Link
+                    href={`/scenes/${scene.id}`}
+                    className="aspect-video bg-muted cursor-pointer relative block"
                   >
                     <Image
                       src={getThumbnailUrl(scene.id)}
@@ -266,7 +253,7 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
                       <Clock className="h-3 w-3" />
                       {scene.duration.toFixed(1)}s
                     </div>
-                  </div>
+                  </Link>
                   <div className="absolute top-2 left-2">
                     <Checkbox
                       checked={selection.isSelected(scene.id)}
@@ -280,7 +267,8 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
                     {scene.video_filename}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Scene {scene.scene_index + 1} - {formatTime(scene.start_time)}
+                    Scene {scene.scene_index + 1} -{" "}
+                    {formatTime(scene.start_time)}
                   </p>
                   {scene.caption && (
                     <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
@@ -294,77 +282,6 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
         </>
       )}
 
-      <Dialog open={!!selectedScene} onOpenChange={handleClosePreview}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Scene Preview</DialogTitle>
-          </DialogHeader>
-          {selectedScene && (
-            <div className="space-y-4">
-              <div className="aspect-video bg-muted rounded-lg overflow-hidden">
-                <video
-                  src={getDownloadUrl(selectedScene.id)}
-                  controls
-                  className="w-full h-full"
-                  poster={getThumbnailUrl(selectedScene.id)}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4 text-sm">
-                <div>
-                  <p className="text-muted-foreground">Video</p>
-                  <p className="font-medium">{selectedScene.video_filename}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Scene Index</p>
-                  <p className="font-medium">{selectedScene.scene_index + 1}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Time Range</p>
-                  <p className="font-medium">
-                    {formatTime(selectedScene.start_time)} -{" "}
-                    {formatTime(selectedScene.end_time)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Duration</p>
-                  <p className="font-medium">
-                    {selectedScene.duration.toFixed(2)}s
-                  </p>
-                </div>
-              </div>
-              {selectedScene.caption && (
-                <div>
-                  <p className="text-sm text-muted-foreground">Caption</p>
-                  <p className="text-sm">{selectedScene.caption}</p>
-                </div>
-              )}
-              <div className="flex gap-2">
-                <Button asChild className="flex-1">
-                  <a href={getDownloadUrl(selectedScene.id)} download>
-                    <Download className="mr-2 h-4 w-4" />
-                    Download
-                  </a>
-                </Button>
-                <Button
-                  variant={confirmDelete ? "destructive" : "outline"}
-                  onClick={() => handleSingleDelete(selectedScene)}
-                  disabled={deleteScenes.isPending}
-                  className="min-w-[100px]"
-                >
-                  {deleteScenes.isPending ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : confirmDelete ? (
-                    "Confirm?"
-                  ) : (
-                    <Trash2 className="h-4 w-4" />
-                  )}
-                </Button>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-
       <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <DialogContent>
           <DialogHeader>
@@ -376,7 +293,10 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowDeleteDialog(false)}>
+            <Button
+              variant="outline"
+              onClick={() => setShowDeleteDialog(false)}
+            >
               Cancel
             </Button>
             <Button

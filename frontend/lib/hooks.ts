@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import * as api from "./api";
+import { revalidateJobs, revalidateStats } from "@/app/actions";
 import type { SceneList, Stats, JobList, VideoList } from "./types";
 
 export function useHealth() {
@@ -126,9 +127,11 @@ export function useCreateJob() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: api.createJob,
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
       toast.success(`Started ${data.type} job`);
+      await revalidateJobs();
+      await revalidateStats();
     },
     onError: (error) => {
       toast.error(`Failed to create job: ${error.message}`);
@@ -140,9 +143,11 @@ export function useCancelJob() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: api.cancelJob,
-    onSuccess: () => {
+    onSuccess: async (_, jobId) => {
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
       toast.success("Job cancelled");
+      await revalidateJobs([jobId]);
+      await revalidateStats();
     },
     onError: (error) => {
       toast.error(`Failed to cancel job: ${error.message}`);

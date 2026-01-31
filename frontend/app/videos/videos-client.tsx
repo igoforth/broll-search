@@ -16,7 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useVideos, useDeleteVideos, useSelection } from "@/lib/hooks";
-import { revalidateVideos } from "@/app/actions";
+import { revalidateVideos, revalidateStats, revalidateScenes } from "@/app/actions";
 import { getVideoThumbnailUrl } from "@/lib/api";
 import { Loader2, Trash2, Film, Clock, CheckSquare, Square, X, ChevronLeft, ChevronRight } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
@@ -60,6 +60,8 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
       selection.clearSelection();
       setShowDeleteDialog(false);
       await revalidateVideos(idsToDelete);
+      await revalidateScenes();
+      await revalidateStats();
     }
   };
 
@@ -89,7 +91,7 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
             </>
           )}
           <Button asChild>
-            <Link href="/upload">Upload Videos</Link>
+            <Link href="/videos/upload">Upload Videos</Link>
           </Button>
         </div>
       </div>
@@ -104,7 +106,7 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
             <Film className="h-12 w-12 text-muted-foreground mb-4" />
             <p className="text-muted-foreground">No videos yet</p>
             <Button asChild className="mt-4">
-              <Link href="/upload">Upload your first video</Link>
+              <Link href="/videos/upload">Upload your first video</Link>
             </Button>
           </CardContent>
         </Card>

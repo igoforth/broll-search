@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { useStartIngest } from "@/lib/hooks";
 import { uploadVideo } from "@/lib/api";
-import { revalidateVideosList } from "@/app/actions";
+import { revalidateVideos, revalidateStats } from "@/app/actions";
 import { Upload, File, CheckCircle, XCircle, Loader2 } from "lucide-react";
 
 interface UploadItem {
@@ -57,7 +57,8 @@ export function UploadClient() {
             prev.map((u, idx) => (idx === i ? { ...u, progress } : u)),
           );
         });
-        await revalidateVideosList();
+        await revalidateVideos();
+        await revalidateStats();
         setUploads((prev) =>
           prev.map((u, idx) =>
             idx === i ? { ...u, status: "success", progress: 100 } : u,

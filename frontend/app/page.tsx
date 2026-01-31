@@ -1,12 +1,17 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { cacheTag } from "next/cache";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getStats, getJobs } from "@/lib/api";
-import { JobActions, StatsCards, JobsFeed } from "./dashboard-client";
-import { PipelineStepper } from "@/components/pipeline-stepper";
+import { Upload, Search, Scissors, Image as ImageIcon } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { getCachedStats, getCachedJobs } from "@/lib/cache";
+import {
+  PipelineActions,
+  StatsCards,
+  CancelJobButton,
+} from "./dashboard-client";
 
 function StatsCardsSkeleton() {
   return (
@@ -26,125 +31,136 @@ function StatsCardsSkeleton() {
   );
 }
 
-function JobsFeedSkeleton() {
+function PipelineActionsSkeleton() {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Recent Jobs</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {[...Array(3)].map((_, i) => (
-          <div key={i} className="flex items-center justify-between rounded-md border p-3">
-            <div className="flex items-center gap-3">
-              <Skeleton className="h-5 w-16" />
-              <Skeleton className="h-4 w-20" />
-            </div>
-          </div>
-        ))}
-      </CardContent>
-    </Card>
-  );
-}
-
-function JobActionsSkeleton() {
-  return (
-    <div className="flex gap-2">
-      <Skeleton className="h-8 w-32" />
-      <Skeleton className="h-8 w-32" />
-      <Skeleton className="h-8 w-36" />
+    <div className="grid grid-cols-2 gap-2">
+      {[...Array(4)].map((_, i) => (
+        <Skeleton key={i} className="h-9 w-full" />
+      ))}
     </div>
   );
 }
 
-function PipelineStepperSkeleton() {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Processing Pipeline</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div className="flex items-center justify-between">
-          {[...Array(4)].map((_, i) => (
-            <div key={i} className="flex flex-1 items-center">
-              <div className="flex flex-col items-center">
-                <Skeleton className="h-10 w-10 rounded-full" />
-                <Skeleton className="h-4 w-16 mt-2" />
-              </div>
-              {i < 3 && <div className="h-0.5 flex-1 mx-2 bg-muted" />}
-            </div>
-          ))}
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-async function getCachedStats() {
-  "use cache";
-  cacheTag("dashboard");
-  try {
-    return await getStats();
-  } catch {
-    return null;
-  }
-}
-
-async function getCachedJobs() {
-  "use cache";
-  cacheTag("dashboard");
-  try {
-    return await getJobs();
-  } catch {
-    return null;
-  }
-}
+const statusVariant = (status: string) =>
+  status === "completed"
+    ? "default"
+    : status === "failed"
+      ? "destructive"
+      : status === "running"
+        ? "secondary"
+        : "outline";
 
 export default async function Dashboard() {
   const [stats, jobs] = await Promise.all([getCachedStats(), getCachedJobs()]);
+  const recentJobs = jobs?.jobs.slice(0, 5) || [];
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-4">
         <h1 className="text-2xl font-bold">Dashboard</h1>
-        <Suspense fallback={<JobActionsSkeleton />}>
-          <JobActions />
-        </Suspense>
+        <form action="/search" className="flex items-center gap-2">
+          <div className="relative">
+            <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              name="q"
+              placeholder="Search scenes..."
+              className="w-48 pl-8 md:w-64"
+            />
+          </div>
+          <Button asChild variant="outline" size="icon" className="shrink-0">
+            <Link href="/search?mode=image">
+              <ImageIcon className="h-4 w-4" />
+            </Link>
+          </Button>
+        </form>
       </div>
 
       <Suspense fallback={<StatsCardsSkeleton />}>
         <StatsCards initialData={stats} />
       </Suspense>
 
-      <Suspense fallback={<PipelineStepperSkeleton />}>
+      <div className="grid gap-4 md:grid-cols-2">
         <Card>
-          <CardHeader>
-            <CardTitle>Processing Pipeline</CardTitle>
+          <CardHeader className="flex flex-row items-center justify-between min-h-8">
+            <CardTitle>Recent Jobs</CardTitle>
+            <Button asChild variant="ghost" size="sm">
+              <Link href="/jobs">View all</Link>
+            </Button>
           </CardHeader>
           <CardContent>
-            <PipelineStepper stats={stats} />
+            {recentJobs.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No jobs yet</p>
+            ) : (
+              <div className="space-y-3">
+                {recentJobs.map((job) => {
+                  const canCancel =
+                    job.status === "running" || job.status === "queued";
+                  return (
+                    <Link
+                      key={job.job_id}
+                      href={`/jobs/${job.job_id}`}
+                      className="flex items-center justify-between rounded-md border p-3 hover:bg-muted/50 transition-colors"
+                    >
+                      <div className="flex items-center gap-3">
+                        <Badge variant={statusVariant(job.status)}>
+                          {job.status}
+                        </Badge>
+                        <span className="text-sm font-medium">{job.type}</span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        {job.status === "running" && (
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {Math.round(job.progress * 100)}%
+                          </span>
+                        )}
+                        {canCancel && <CancelJobButton jobId={job.job_id} />}
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
           </CardContent>
         </Card>
-      </Suspense>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <Suspense fallback={<JobsFeedSkeleton />}>
-          <JobsFeed initialData={jobs} />
-        </Suspense>
 
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between min-h-8">
             <CardTitle>Quick Actions</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-2">
-            <Button asChild className="w-full justify-start" variant="outline">
-              <Link href="/upload">Upload Videos</Link>
-            </Button>
-            <Button asChild className="w-full justify-start" variant="outline">
-              <Link href="/search">Search Scenes</Link>
-            </Button>
-            <Button asChild className="w-full justify-start" variant="outline">
-              <Link href="/broll-tool">B-Roll Tool</Link>
-            </Button>
+          <CardContent className="space-y-4">
+            <div>
+              <p className="text-xs font-medium text-muted-foreground mb-2">
+                Pipeline
+              </p>
+              <Suspense fallback={<PipelineActionsSkeleton />}>
+                <PipelineActions />
+              </Suspense>
+            </div>
+            <div>
+              <p className="text-xs font-medium text-muted-foreground mb-2">
+                Navigate
+              </p>
+              <div className="grid grid-cols-1 gap-2">
+                <Button asChild variant="ghost" className="justify-start">
+                  <Link href="/videos/upload">
+                    <Upload className="mr-2 h-4 w-4" />
+                    Upload Videos
+                  </Link>
+                </Button>
+                <Button asChild variant="ghost" className="justify-start">
+                  <Link href="/search">
+                    <Search className="mr-2 h-4 w-4" />
+                    Search Scenes
+                  </Link>
+                </Button>
+                <Button asChild variant="ghost" className="justify-start">
+                  <Link href="/broll-tool">
+                    <Scissors className="mr-2 h-4 w-4" />
+                    B-Roll Tool
+                  </Link>
+                </Button>
+              </div>
+            </div>
           </CardContent>
         </Card>
       </div>
