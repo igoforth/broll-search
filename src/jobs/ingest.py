@@ -1,4 +1,6 @@
+import asyncio
 import logging
+import os
 from pathlib import Path
 from uuid import UUID
 
@@ -11,7 +13,7 @@ from src.db.models import Scene, Video
 from src.db.session import async_session_factory
 from src.jobs.queue import JobHandle
 from src.services.scene_detect import detect_scenes
-from src.services.video import extract_keyframe, extract_scene_clip, get_video_metadata
+from src.services.video import encode_video, extract_keyframe, get_video_metadata
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -41,6 +43,7 @@ async def ingest_videos(
 
     async with async_session_factory() as session:
         for idx, video in enumerate(videos):
+            job.check_cancelled()
             video = await session.merge(video)
             try:
                 scene_count = await process_video(session, video, force_reprocess)
@@ -72,58 +75,51 @@ async def process_video(
         for scene in video.scenes:
             if scene.keyframe_path:
                 Path(scene.keyframe_path).unlink(missing_ok=True)
-            if scene.scene_path:
-                Path(scene.scene_path).unlink(missing_ok=True)
             await session.delete(scene)
+        if video.encoded_path:
+            Path(video.encoded_path).unlink(missing_ok=True)
+            video.encoded_path = None
         await session.flush()
 
     video.status = "processing"
     await session.flush()
 
     try:
-        metadata = await get_video_metadata(video_path)
-        video.duration_seconds = metadata["duration"]
-        video.frame_rate = metadata["frame_rate"]
-        video.resolution = metadata["resolution"]
+        if not video.duration_seconds:
+            metadata = await get_video_metadata(video_path)
+            video.duration_seconds = metadata["duration"]
+            video.frame_rate = metadata["frame_rate"]
+            video.resolution = metadata["resolution"]
 
-        scenes = await detect_scenes(video_path)
-        scene_count = 0
+        scene_boundaries = await detect_scenes(video_path)
 
-        for idx, (start_time, end_time) in enumerate(scenes):
+        cpu_count = os.cpu_count() or 4
+        output_path = settings.output_path / f"{video.id}.webm"
+        await encode_video(video_path, output_path, threads=cpu_count)
+        video.encoded_path = str(output_path)
+
+        # Extract keyframes concurrently (single-frame seeks, lightweight)
+        keyframes = await asyncio.gather(
+            *(
+                extract_keyframe(video_path, start, end, video.id, idx)
+                for idx, (start, end) in enumerate(scene_boundaries)
+            )
+        )
+
+        for idx, (start, end) in enumerate(scene_boundaries):
             scene = Scene(
                 video_id=video.id,
                 scene_index=idx,
-                start_time=start_time,
-                end_time=end_time,
+                start_time=start,
+                end_time=end,
+                keyframe_path=str(keyframes[idx]) if keyframes[idx] else None,
                 processing_status="pending",
             )
-
-            keyframe_path = await extract_keyframe(
-                video_path,
-                start_time,
-                end_time,
-                video.id,
-                idx,
-            )
-            scene.keyframe_path = str(keyframe_path) if keyframe_path else None
-
-            clip_path = await extract_scene_clip(
-                video_path,
-                start_time,
-                end_time,
-                video.id,
-                idx,
-                frame_rate=metadata["frame_rate"],
-            )
-            scene.scene_path = str(clip_path) if clip_path else None
-
-            scene.processing_status = "clips_extracted"
             session.add(scene)
-            scene_count += 1
 
         video.status = "completed"
         await session.commit()
-        return scene_count
+        return len(scene_boundaries)
 
     except Exception as e:
         video.status = "failed"

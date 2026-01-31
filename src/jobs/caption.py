@@ -5,12 +5,14 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload
 
 from src.db.models import Scene
 from src.db.session import async_session_factory
 from src.jobs.queue import JobHandle
 from src.services.captioning import generate_caption
 from src.services.embedding import get_text_embedding
+from src.services.video import extract_clip
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +31,11 @@ async def caption_scenes(
     lock = asyncio.Lock()
 
     async with async_session_factory() as session:
-        stmt = select(Scene).where(Scene.processing_status == "transcribed")
+        stmt = (
+            select(Scene)
+            .options(joinedload(Scene.video))
+            .where(Scene.processing_status == "transcribed")
+        )
         if video_id:
             stmt = stmt.where(Scene.video_id == UUID(video_id))
         if batch_size:
@@ -46,6 +52,8 @@ async def caption_scenes(
         async def process_with_semaphore(scene: Scene):
             nonlocal processed
             async with semaphore:
+                if job.cancelled:
+                    return
                 try:
                     await process_scene_caption(session, scene)
                     async with lock:
@@ -61,27 +69,27 @@ async def caption_scenes(
                         job.progress = processed / total if total > 0 else 1.0
 
         await asyncio.gather(*[process_with_semaphore(scene) for scene in scenes])
+        job.check_cancelled()
         await session.commit()
 
     return results
 
 
 async def process_scene_caption(session: AsyncSession, scene: Scene) -> None:
-    if not scene.scene_path:
-        raise ValueError(f"Scene {scene.id} has no clip path")
+    encoded_path = scene.video.encoded_path
+    if not encoded_path:
+        raise ValueError(f"Video {scene.video_id} has no encoded file")
 
-    clip_path = Path(scene.scene_path)
-    if not clip_path.exists():
-        raise FileNotFoundError(f"Scene clip not found: {clip_path}")
+    path = Path(encoded_path)
+    if not path.exists():
+        raise FileNotFoundError(f"Encoded video not found: {path}")
 
-    # Generate caption with transcript context (transcript already set by transcribe job)
-    caption = await generate_caption(clip_path, transcript=scene.transcript)
+    clip_bytes = await extract_clip(path, scene.start_time, scene.end_time)
+
+    caption = await generate_caption(clip_bytes, transcript=scene.transcript)
     scene.caption = caption
 
-    # Generate embedding
     embedding = await get_text_embedding(caption)
     scene.caption_embedding = embedding
 
     scene.processing_status = "captioned"
-
-    # await session.flush()  # Causes "Session is already flushing" with concurrent tasks

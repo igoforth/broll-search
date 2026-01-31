@@ -110,7 +110,8 @@ def unload_model() -> None:
 
 
 async def generate_caption(
-    video_path: Path,
+    video_data: bytes,
+    media_type: str = "video/webm",
     transcript: str | None = None,
     use_local: bool = False,
     remote_model: str = "allenai/molmo-2-8b:free",
@@ -118,15 +119,16 @@ async def generate_caption(
     """Generate a caption for a video clip.
 
     Args:
-        video_path: Path to the video clip.
+        video_data: Raw video bytes.
+        media_type: MIME type of the video data.
         transcript: Optional audio transcript for context.
         use_local: If True, run Molmo locally via transformers.
             If False, send video to Molmo via OpenRouter API.
     """
     if use_local:
-        description = await _generate_local(video_path, transcript)
+        description = await _generate_local(video_data, transcript)
     else:
-        description = await _generate_remote(video_path, transcript, remote_model)
+        description = await _generate_remote(video_data, media_type, transcript, remote_model)
 
     logger.debug(f"Generated description: {description}")
 
@@ -134,8 +136,10 @@ async def generate_caption(
     return tags
 
 
-async def _generate_local(video_path: Path, transcript: str | None = None) -> str:
+async def _generate_local(video_data: bytes, transcript: str | None = None) -> str:
     """Generate a description using local Molmo model."""
+    import tempfile
+
     processor, model = _load_model()
 
     if transcript and transcript.strip():
@@ -143,44 +147,48 @@ async def _generate_local(video_path: Path, transcript: str | None = None) -> st
     else:
         prompt = CAPTION_PROMPT
 
-    messages = [
-        {
-            "role": "user",
-            "content": [
-                dict(type="text", text=prompt),
-                dict(type="video", video=str(video_path)),
-            ],
-        }
-    ]
+    # Molmo processor requires a file path
+    with tempfile.NamedTemporaryFile(suffix=".webm", delete=False) as tmp:
+        tmp.write(video_data)
+        tmp_path = tmp.name
 
-    inputs = processor.apply_chat_template(
-        messages,
-        tokenize=True,
-        add_generation_prompt=True,
-        return_tensors="pt",
-        return_dict=True,
-    )
-    inputs = {k: v.to(model.device) for k, v in inputs.items()}
+    try:
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    dict(type="text", text=prompt),
+                    dict(type="video", video=tmp_path),
+                ],
+            }
+        ]
 
-    with torch.inference_mode():
-        generated_ids = model.generate(**inputs, max_new_tokens=256)
+        inputs = processor.apply_chat_template(
+            messages,
+            tokenize=True,
+            add_generation_prompt=True,
+            return_tensors="pt",
+            return_dict=True,
+        )
+        inputs = {k: v.to(model.device) for k, v in inputs.items()}
 
-    generated_tokens = generated_ids[0, inputs["input_ids"].size(1) :]
-    return processor.tokenizer.decode(generated_tokens, skip_special_tokens=True)
+        with torch.inference_mode():
+            generated_ids = model.generate(**inputs, max_new_tokens=256)
+
+        generated_tokens = generated_ids[0, inputs["input_ids"].size(1) :]
+        return processor.tokenizer.decode(generated_tokens, skip_special_tokens=True)
+    finally:
+        Path(tmp_path).unlink(missing_ok=True)
 
 
 async def _generate_remote(
-    video_path: Path, transcript: str | None = None, remote_model: str = "allenai/molmo-2-8b:free"
+    video_data: bytes,
+    media_type: str = "video/webm",
+    transcript: str | None = None,
+    remote_model: str = "allenai/molmo-2-8b:free",
 ) -> str:
     """Generate a description using Molmo via OpenRouter API."""
-    with open(video_path, "rb") as f:
-        video_data = base64.b64encode(f.read()).decode("utf-8")
-
-    suffix = video_path.suffix.lower()
-    media_type = {
-        ".webm": "video/webm",
-        ".mov": "video/quicktime",
-    }.get(suffix, "video/mp4")
+    encoded = base64.b64encode(video_data).decode("utf-8")
 
     if transcript and transcript.strip():
         prompt = CAPTION_PROMPT_WITH_AUDIO.format(transcript=transcript.strip())
@@ -200,7 +208,7 @@ async def _generate_remote(
                             {"type": "text", "text": prompt},
                             {
                                 "type": "video_url",
-                                "video_url": {"url": f"data:{media_type};base64,{video_data}"},
+                                "video_url": {"url": f"data:{media_type};base64,{encoded}"},
                             },
                         ],
                     },

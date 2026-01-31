@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import ForeignKey, Index, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -23,9 +23,9 @@ class Job(Base):
     progress: Mapped[float] = mapped_column(default=0.0)
     result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     error: Mapped[str | None] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
-    started_at: Mapped[datetime | None] = mapped_column()
-    completed_at: Mapped[datetime | None] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         Index("ix_jobs_status", "status"),
@@ -43,9 +43,10 @@ class Video(Base):
     frame_rate: Mapped[float | None] = mapped_column()
     resolution: Mapped[str | None] = mapped_column(String(50))
     status: Mapped[str] = mapped_column(String(50), default="pending")
+    encoded_path: Mapped[str | None] = mapped_column(Text)
     error_message: Mapped[str | None] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     scenes: Mapped[list["Scene"]] = relationship(
         back_populates="video", cascade="all, delete-orphan"
@@ -63,13 +64,12 @@ class Scene(Base):
     start_time: Mapped[float] = mapped_column(nullable=False)
     end_time: Mapped[float] = mapped_column(nullable=False)
     keyframe_path: Mapped[str | None] = mapped_column(Text)
-    scene_path: Mapped[str | None] = mapped_column(Text)
     transcript: Mapped[str | None] = mapped_column(Text)  # Raw audio transcription
     caption: Mapped[str | None] = mapped_column(Text)  # Visual+audio-informed caption
     caption_embedding = mapped_column(Vector(get_settings().embedding_dim))
     image_embedding = mapped_column(Vector(get_settings().embedding_dim))
     processing_status: Mapped[str] = mapped_column(String(50), default="pending")
-    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     video: Mapped["Video"] = relationship(back_populates="scenes")
 

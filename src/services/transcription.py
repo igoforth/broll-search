@@ -7,38 +7,13 @@ from typing import Any
 import torch
 from transformers import VoxtralForConditionalGeneration, VoxtralProcessor
 
-from src.config import get_settings
-
 logger = logging.getLogger(__name__)
-settings = get_settings()
 
 _model: Any = None
 _processor: Any = None
 _device: str | None = None
 
 VOXTRAL_REPO = "mistralai/Voxtral-Mini-3B-2507"
-
-
-async def _extract_audio(video_path: Path, output_path: Path) -> bool:
-    """Extract audio from video file using ffmpeg."""
-    proc = await asyncio.create_subprocess_exec(
-        "ffmpeg",
-        "-y",
-        "-i",
-        str(video_path),
-        "-vn",
-        "-acodec",
-        "pcm_s16le",
-        "-ar",
-        "16000",
-        "-ac",
-        "1",
-        str(output_path),
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    await proc.communicate()
-    return proc.returncode == 0
 
 
 def _get_model() -> tuple[Any, Any, str]:
@@ -77,25 +52,21 @@ def unload_model() -> None:
         logger.info("Voxtral model unloaded")
 
 
-async def transcribe_audio(audio_path: Path, language: str = "en") -> str:
-    """Transcribe audio from a video/audio file using Voxtral."""
-    # Extract audio to temp wav file if it's a video
-    suffix = audio_path.suffix.lower()
-    tmp_path = None
-    if suffix in (".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi"):
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-            tmp_path = Path(tmp.name)
-        if not await _extract_audio(audio_path, tmp_path):
-            raise RuntimeError(f"Failed to extract audio from {audio_path}")
-        audio_file = tmp_path
-    else:
-        audio_file = audio_path
+async def transcribe_audio(audio_wav: bytes, language: str = "en") -> str:
+    """Transcribe WAV audio bytes using Voxtral.
+
+    Args:
+        audio_wav: Raw WAV audio bytes (16kHz, mono, PCM s16le).
+        language: Language code for transcription.
+    """
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+        tmp.write(audio_wav)
+        tmp_path = Path(tmp.name)
 
     try:
-        return await asyncio.to_thread(_run_inference, audio_file, language)
+        return await asyncio.to_thread(_run_inference, tmp_path, language)
     finally:
-        if tmp_path and tmp_path.exists():
-            tmp_path.unlink()
+        tmp_path.unlink(missing_ok=True)
 
 
 def _run_inference(audio_file: Path, language: str) -> str:

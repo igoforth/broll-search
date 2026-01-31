@@ -74,7 +74,14 @@ async def extract_keyframe(
 
     output_dir = settings.thumbnail_path
     output_dir.mkdir(parents=True, exist_ok=True)
-    output_path = output_dir / f"{video_id}_{scene_index:04d}.jpg"
+    output_path = output_dir / f"{video_id}_{scene_index:04d}.webp"
+
+    w = settings.thumbnail_width
+    h = settings.thumbnail_height
+    scale_filter = (
+        f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
+        f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:black"
+    )
 
     proc = await asyncio.create_subprocess_exec(
         "ffmpeg",
@@ -85,8 +92,10 @@ async def extract_keyframe(
         str(video_path),
         "-vframes",
         "1",
-        "-q:v",
-        "2",
+        "-vf",
+        scale_filter,
+        "-quality",
+        "80",
         str(output_path),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
@@ -99,59 +108,121 @@ async def extract_keyframe(
     return output_path if output_path.exists() else None
 
 
-async def extract_scene_clip(
+async def encode_video(
     video_path: Path,
-    start_time: float,
-    end_time: float,
-    video_id: UUID,
-    scene_index: int,
-    frame_rate: float | None = None,
-) -> Path | None:
-    output_dir = settings.output_path
-    output_dir.mkdir(parents=True, exist_ok=True)
-    output_path = output_dir / f"{video_id}_{scene_index:04d}.webm"
+    output_path: Path,
+    threads: int | None = None,
+) -> Path:
+    """Encode full video to AV1/WebM.
 
-    # Offset non-first scenes by one frame to avoid including the shared
-    # boundary frame that belongs to the previous scene
-    adjusted_start = start_time
-    if scene_index > 0 and frame_rate:
-        adjusted_start = start_time + 1.0 / frame_rate
-    duration = end_time - adjusted_start
+    Keyframes are placed at regular intervals (keyint=2s) for efficient
+    seeking. Frame-accurate clip extraction is handled by extract_clip
+    via two-level seeking + re-encode.
+    """
+    output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # Use input-level seek for speed + output-level seek for frame accuracy.
-    # -copyts preserves original timestamps so the output -ss can target the
-    # exact frame rather than relying on rebased timestamps.
-    input_seek = max(0.0, adjusted_start - 10.0)
+    svtav1_params = "keyint=2s"
+    if threads:
+        svtav1_params += f":lp={threads}"
+
+    cmd = [
+        "ffmpeg", "-y",
+        "-i", str(video_path),
+        "-c:v", "libsvtav1",
+        "-crf", "30",
+        "-preset", "6",
+        "-svtav1-params", svtav1_params,
+        "-c:a", "libopus",
+        "-b:a", "96k",
+        str(output_path),
+    ]
 
     proc = await asyncio.create_subprocess_exec(
-        "ffmpeg",
-        "-y",
-        "-ss",
-        str(input_seek),
-        "-copyts",
-        "-i",
-        str(video_path),
-        "-ss",
-        str(adjusted_start),
-        "-t",
-        str(duration),
-        "-c:v",
-        "libvpx-vp9",
-        "-crf",
-        "30",
-        "-b:v",
-        "0",
-        "-c:a",
-        "libopus",
-        "-b:a",
-        "96k",
-        str(output_path),
+        *cmd,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
     _, stderr = await proc.communicate()
 
     if proc.returncode != 0:
-        raise RuntimeError(f"ffmpeg scene clip extraction failed: {stderr.decode()}")
+        raise RuntimeError(f"ffmpeg video encode failed: {stderr.decode()}")
 
-    return output_path if output_path.exists() else None
+    return output_path
+
+
+async def extract_clip(
+    video_path: Path,
+    start_time: float,
+    end_time: float,
+    output: Path | None = None,
+) -> Path | bytes:
+    """Extract a frame-accurate clip via two-level seek + re-encode.
+
+    If output is a Path, writes to that file and returns the path.
+    If output is None, pipes to memory and returns bytes.
+    """
+    duration = end_time - start_time
+    input_seek = max(0.0, start_time - 5.0)
+
+    cmd = [
+        "ffmpeg", "-y",
+        "-ss", str(input_seek),
+        "-i", str(video_path),
+        "-ss", str(start_time - input_seek),
+        "-t", str(duration),
+        "-c:v", "libsvtav1",
+        "-crf", "30",
+        "-preset", "10",
+        "-c:a", "libopus",
+        "-b:a", "96k",
+    ]
+
+    if output:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        cmd.append(str(output))
+    else:
+        cmd.extend(["-f", "webm", "pipe:1"])
+
+    proc = await asyncio.create_subprocess_exec(
+        *cmd,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await proc.communicate()
+
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg clip extraction failed: {stderr.decode()}")
+
+    if output:
+        return output
+    return stdout
+
+
+async def extract_audio_bytes(
+    video_path: Path,
+    start_time: float,
+    end_time: float,
+) -> bytes:
+    """Extract audio from a video segment to WAV bytes in memory."""
+    duration = end_time - start_time
+
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg",
+        "-ss", str(start_time),
+        "-t", str(duration),
+        "-i", str(video_path),
+        "-vn",
+        "-acodec", "pcm_s16le",
+        "-ar", "16000",
+        "-ac", "1",
+        "-f", "wav",
+        "pipe:1",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await proc.communicate()
+
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg audio extraction failed: {stderr.decode()}")
+
+    return stdout

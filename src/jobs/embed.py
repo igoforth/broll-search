@@ -37,6 +37,7 @@ async def embed_keyframes(
         processed = 0
 
         for scene in scenes:
+            job.check_cancelled()
             try:
                 if not scene.keyframe_path:
                     raise ValueError(f"Scene {scene.id} has no keyframe path")

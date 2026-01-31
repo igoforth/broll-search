@@ -28,8 +28,13 @@ class Settings(BaseSettings):
     clip_model: str = "jinaai/jina-clip-v2"
     embedding_dim: int = 1024
 
+    # Thumbnails
+    thumbnail_width: int = 640
+    thumbnail_height: int = 360
+
     # Processing
     scene_threshold: float = 27.0
+    min_scene_duration: float = 1.0
     keyframe_position: Literal["start", "middle", "end"] = "middle"
     max_concurrent_jobs: int = 4
 

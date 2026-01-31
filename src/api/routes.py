@@ -5,10 +5,9 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 import aiofiles
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 
-# from sqlalchemy import delete as sql_delete
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -45,6 +44,7 @@ from src.jobs.queue import JobQueue
 from src.jobs.transcribe import transcribe_scenes
 from src.services.search import search_scenes
 from src.services.transcript import segment_transcript
+from src.services.video import extract_clip, get_video_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -124,9 +124,14 @@ async def get_job_status(job_id: str):
 
 @router.delete("/jobs/{job_id}", response_model=JobStatusResponse)
 async def cancel_job(job_id: str):
-    job = await _get_job_queue().cancel(job_id)
+    job, was_cancelled = await _get_job_queue().cancel(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
+    if not was_cancelled:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Job cannot be cancelled (status: {job.status})",
+        )
 
     return JobStatusResponse(
         job_id=str(job.id),
@@ -225,29 +230,43 @@ async def get_scene_thumbnail(
     if not path.exists():
         raise HTTPException(status_code=404, detail="Thumbnail file not found")
 
-    return FileResponse(path, media_type="image/jpeg")
+    return FileResponse(path, media_type="image/webp")
 
 
 @router.get("/scenes/{scene_id}/download")
 async def download_scene(
     scene_id: UUID,
     session: Annotated[AsyncSession, Depends(get_session)],
+    background_tasks: BackgroundTasks,
 ):
-    stmt = select(Scene.scene_path).where(Scene.id == scene_id)
+    stmt = (
+        select(Scene.start_time, Scene.end_time, Scene.scene_index, Video.encoded_path, Video.id)
+        .join(Video)
+        .where(Scene.id == scene_id)
+    )
     result = await session.execute(stmt)
-    scene_path = result.scalar_one_or_none()
+    row = result.first()
 
-    if not scene_path:
-        raise HTTPException(status_code=404, detail="Scene or clip not found")
+    if not row:
+        raise HTTPException(status_code=404, detail="Scene not found")
 
-    path = Path(scene_path)
+    start_time, end_time, scene_index, encoded_path, video_id = row
+    if not encoded_path:
+        raise HTTPException(status_code=404, detail="Encoded video not available")
+
+    path = Path(encoded_path)
     if not path.exists():
-        raise HTTPException(status_code=404, detail="Scene file not found")
+        raise HTTPException(status_code=404, detail="Encoded video file not found")
+
+    filename = f"{video_id}_{scene_index:04d}.webm"
+    clip_path = settings.output_path / "clips" / filename
+    await extract_clip(path, start_time, end_time, output=clip_path)
+    background_tasks.add_task(clip_path.unlink, missing_ok=True)
 
     return FileResponse(
-        path,
+        clip_path,
         media_type="video/webm",
-        filename=path.name,
+        filename=filename,
     )
 
 
@@ -318,9 +337,14 @@ async def upload_video(
             dest_path.unlink()
         raise
 
+    metadata = await get_video_metadata(dest_path)
+
     video = Video(
         path=str(dest_path),
         filename=file.filename,
+        duration_seconds=metadata["duration"],
+        frame_rate=metadata["frame_rate"],
+        resolution=metadata["resolution"],
         status="pending",
     )
     session.add(video)
@@ -392,7 +416,7 @@ async def get_video_thumbnail(
     if not path.exists():
         raise HTTPException(status_code=404, detail="Thumbnail file not found")
 
-    return FileResponse(path, media_type="image/jpeg")
+    return FileResponse(path, media_type="image/webp")
 
 
 @router.delete("/videos", response_model=DeleteResponse)
@@ -417,9 +441,9 @@ async def delete_videos(
             for scene in video.scenes:
                 if scene.keyframe_path:
                     Path(scene.keyframe_path).unlink(missing_ok=True)
-                if scene.scene_path:
-                    Path(scene.scene_path).unlink(missing_ok=True)
 
+            if video.encoded_path:
+                Path(video.encoded_path).unlink(missing_ok=True)
             video_path = Path(video.path)
             if video_path.exists():
                 video_path.unlink()
@@ -501,8 +525,6 @@ async def delete_scenes(
 
             if scene.keyframe_path:
                 Path(scene.keyframe_path).unlink(missing_ok=True)
-            if scene.scene_path:
-                Path(scene.scene_path).unlink(missing_ok=True)
 
             await session.delete(scene)
             deleted += 1

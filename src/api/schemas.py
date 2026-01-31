@@ -1,15 +1,13 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, PlainSerializer
 
 
-def _serialize_utc(v: datetime | None) -> str | None:
-    if v is None:
-        return None
+def _serialize_utc(v: datetime) -> str:
     if v.tzinfo is None:
         return v.isoformat() + "Z"
-    return v.isoformat()
+    return v.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 UTCDatetime = Annotated[datetime, PlainSerializer(_serialize_utc)]
