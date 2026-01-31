@@ -78,6 +78,7 @@ class JobQueue:
         self._job_handlers: dict[str, Callable] = {}
         self._cancel_events: dict[UUID, asyncio.Event] = {}
         self._running_tasks: dict[UUID, asyncio.Task] = {}
+        self._shutting_down = False
 
     def register_handler(self, job_type: str, handler: Callable) -> None:
         """Register a handler function for a job type."""
@@ -113,8 +114,13 @@ class JobQueue:
             await session.commit()
 
     async def stop(self) -> None:
+        self._shutting_down = True
+        # Cancel running handler tasks so they don't block shutdown
+        for task in self._running_tasks.values():
+            task.cancel()
         for task in self._workers:
             task.cancel()
+        await asyncio.gather(*self._workers, return_exceptions=True)
         self._workers.clear()
 
     async def enqueue(
@@ -246,20 +252,25 @@ class JobQueue:
                             logger.info(f"Job {job_id} completed")
 
                 except (JobCancelledError, asyncio.CancelledError):
-                    logger.info(f"Job {job_id} cancelled")
-                    # DB already updated by cancel(), just ensure it's set
-                    async with async_session_factory() as session:
-                        await session.execute(
-                            update(Job)
-                            .where(Job.id == job_id)
-                            .where(Job.status != "cancelled")
-                            .values(
-                                status="cancelled",
-                                error="Cancelled by user",
-                                completed_at=datetime.now(UTC),
+                    if self._shutting_down:
+                        # Leave job in "running" state so _recover_jobs
+                        # re-queues it on next startup.
+                        logger.info(f"Job {job_id} interrupted by shutdown, will resume on restart")
+                    else:
+                        logger.info(f"Job {job_id} cancelled")
+                        # DB already updated by cancel(), just ensure it's set
+                        async with async_session_factory() as session:
+                            await session.execute(
+                                update(Job)
+                                .where(Job.id == job_id)
+                                .where(Job.status != "cancelled")
+                                .values(
+                                    status="cancelled",
+                                    error="Cancelled by user",
+                                    completed_at=datetime.now(UTC),
+                                )
                             )
-                        )
-                        await session.commit()
+                            await session.commit()
 
                 except Exception as e:
                     logger.exception(f"Job {job_id} failed: {e}")
