@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import os
 from pathlib import Path
 from uuid import UUID
 
@@ -13,7 +12,7 @@ from src.db.models import Scene, Video
 from src.db.session import async_session_factory
 from src.jobs.queue import JobHandle
 from src.services.scene_detect import detect_scenes
-from src.services.video import encode_video, extract_keyframe, get_video_metadata
+from src.services.video import extract_keyframe, get_video_metadata
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -76,9 +75,6 @@ async def process_video(
             if scene.keyframe_path:
                 Path(scene.keyframe_path).unlink(missing_ok=True)
             await session.delete(scene)
-        if video.encoded_path:
-            Path(video.encoded_path).unlink(missing_ok=True)
-            video.encoded_path = None
         await session.flush()
 
     video.status = "processing"
@@ -90,13 +86,15 @@ async def process_video(
             video.duration_seconds = metadata["duration"]
             video.frame_rate = metadata["frame_rate"]
             video.resolution = metadata["resolution"]
+            video.title = metadata.get("title")
+            video.year = metadata.get("year")
+            video.genre = metadata.get("genre")
+            video.description = metadata.get("description")
+            video.show_name = metadata.get("show_name")
+            video.season_number = metadata.get("season_number")
+            video.episode_number = metadata.get("episode_number")
 
         scene_boundaries = await detect_scenes(video_path)
-
-        cpu_count = os.cpu_count() or 4
-        output_path = settings.output_path / f"{video.id}.webm"
-        await encode_video(video_path, output_path, threads=cpu_count)
-        video.encoded_path = str(output_path)
 
         # Extract keyframes concurrently (single-frame seeks, lightweight)
         keyframes = await asyncio.gather(
@@ -113,7 +111,6 @@ async def process_video(
                 start_time=start,
                 end_time=end,
                 keyframe_path=str(keyframes[idx]) if keyframes[idx] else None,
-                processing_status="pending",
             )
             session.add(scene)
 

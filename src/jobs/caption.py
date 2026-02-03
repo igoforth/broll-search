@@ -31,10 +31,9 @@ async def caption_scenes(
     lock = asyncio.Lock()
 
     async with async_session_factory() as session:
-        stmt = (
-            select(Scene)
-            .options(joinedload(Scene.video))
-            .where(Scene.processing_status == "transcribed")
+        stmt = select(Scene.id).where(
+            ~Scene.processing_tags.contains(["caption"]),
+            Scene.keyframe_path.isnot(None),
         )
         if video_id:
             stmt = stmt.where(Scene.video_id == UUID(video_id))
@@ -42,47 +41,55 @@ async def caption_scenes(
             stmt = stmt.limit(batch_size)
 
         result = await session.execute(stmt)
-        scenes = list(result.scalars().all())
-        total = len(scenes)
-        results["total"] = total
-        job.result = results
+        scene_ids = list(result.scalars().all())
 
-        semaphore = asyncio.Semaphore(MAX_CONCURRENT_CAPTIONS)
+    total = len(scene_ids)
+    results["total"] = total
+    job.result = results
 
-        async def process_with_semaphore(scene: Scene):
-            nonlocal processed
-            async with semaphore:
-                if job.cancelled:
-                    return
-                try:
+    semaphore = asyncio.Semaphore(MAX_CONCURRENT_CAPTIONS)
+
+    async def process_with_semaphore(scene_id: UUID):
+        nonlocal processed
+        async with semaphore:
+            if job.cancelled:
+                return
+            try:
+                async with async_session_factory() as session:
+                    stmt = (
+                        select(Scene)
+                        .options(joinedload(Scene.video))
+                        .where(Scene.id == scene_id)
+                    )
+                    result = await session.execute(stmt)
+                    scene = result.scalar_one()
                     await process_scene_caption(session, scene)
-                    async with lock:
-                        results["scenes_captioned"] += 1
-                except Exception as e:
-                    logger.exception(f"Error captioning scene {scene.id}")
-                    async with lock:
-                        results["errors"].append({"scene_id": str(scene.id), "error": str(e)})
-                finally:
-                    async with lock:
-                        processed += 1
-                        job.result = results
-                        job.progress = processed / total if total > 0 else 1.0
+                    await session.commit()
+                async with lock:
+                    results["scenes_captioned"] += 1
+            except Exception as e:
+                logger.exception(f"Error captioning scene {scene_id}")
+                async with lock:
+                    results["errors"].append({"scene_id": str(scene_id), "error": str(e)})
+            finally:
+                async with lock:
+                    processed += 1
+                    job.result = results
+                    job.progress = processed / total if total > 0 else 1.0
 
-        await asyncio.gather(*[process_with_semaphore(scene) for scene in scenes])
-        job.check_cancelled()
-        await session.commit()
-
+    await asyncio.gather(*[process_with_semaphore(sid) for sid in scene_ids])
+    job.check_cancelled()
     return results
 
 
 async def process_scene_caption(session: AsyncSession, scene: Scene) -> None:
-    encoded_path = scene.video.encoded_path
-    if not encoded_path:
-        raise ValueError(f"Video {scene.video_id} has no encoded file")
+    video_path = scene.video.path
+    if not video_path:
+        raise ValueError(f"Video {scene.video_id} has no video file path")
 
-    path = Path(encoded_path)
+    path = Path(video_path)
     if not path.exists():
-        raise FileNotFoundError(f"Encoded video not found: {path}")
+        raise FileNotFoundError(f"Video file not found: {path}")
 
     clip_bytes = await extract_clip(path, scene.start_time, scene.end_time)
 
@@ -92,4 +99,4 @@ async def process_scene_caption(session: AsyncSession, scene: Scene) -> None:
     embedding = await get_text_embedding(caption)
     scene.caption_embedding = embedding
 
-    scene.processing_status = "captioned"
+    scene.processing_tags = scene.processing_tags + ["caption"]
