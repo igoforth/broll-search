@@ -1,4 +1,5 @@
 import logging
+import shutil
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -16,7 +17,7 @@ from src.jobs import queue as job_queue_module
 from src.jobs.caption import caption_scenes
 from src.jobs.embed import embed_keyframes
 from src.jobs.ingest import ingest_videos
-from src.jobs.queue import JobQueue
+from src.jobs.queue import JobEventBus, JobQueue
 from src.jobs.transcribe import transcribe_scenes
 
 settings = get_settings()
@@ -28,7 +29,15 @@ async def lifespan(app: FastAPI):
     settings.output_path.mkdir(parents=True, exist_ok=True)
     settings.thumbnail_path.mkdir(parents=True, exist_ok=True)
 
-    job_queue_module.job_queue = JobQueue()
+    chunks_dir = settings.output_path / "_chunks"
+    if chunks_dir.exists():
+        for child in chunks_dir.iterdir():
+            if child.is_dir():
+                shutil.rmtree(child, ignore_errors=True)
+        logger.info("Cleaned up orphaned chunk uploads")
+
+    job_queue_module.job_event_bus = JobEventBus()
+    job_queue_module.job_queue = JobQueue(event_bus=job_queue_module.job_event_bus)
     job_queue_module.job_queue.register_handler("ingest", ingest_videos)
     job_queue_module.job_queue.register_handler("transcribe", transcribe_scenes)
     job_queue_module.job_queue.register_handler("caption", caption_scenes)

@@ -48,10 +48,12 @@ class SearchResult(BaseModel):
     scene_id: str
     video_id: str
     video_filename: str
+    scene_index: int
     start_time: float
     end_time: float
     duration: float
     caption: str | None
+    processing_tags: list[str]
     similarity_score: float
     thumbnail_url: str
 
@@ -60,6 +62,8 @@ class SearchSegment(BaseModel):
     segment_index: int
     text: str
     query_type: Literal["text", "image"]
+    visual_query: str | None = None
+    visual_reasoning: str | None = None
     suggestions: list[SearchResult]
 
 
@@ -68,6 +72,7 @@ class SmartSearchResponse(BaseModel):
     query_time_ms: float
     segmented: bool
     unique_mode: bool
+    visualized: bool = False
 
 
 class SceneResponse(BaseModel):
@@ -79,7 +84,7 @@ class SceneResponse(BaseModel):
     end_time: float
     duration: float
     caption: str | None
-    processing_status: str
+    processing_tags: list[str]
     thumbnail_url: str
     download_url: str
 
@@ -95,6 +100,13 @@ class VideoResponse(BaseModel):
     duration_seconds: float | None
     frame_rate: float | None
     resolution: str | None
+    title: str | None
+    year: int | None
+    genre: str | None
+    description: str | None
+    show_name: str | None
+    season_number: int | None
+    episode_number: int | None
     status: str
     scene_count: int
     created_at: UTCDatetime
@@ -118,6 +130,13 @@ class VideoDetailResponse(BaseModel):
     duration_seconds: float | None
     frame_rate: float | None
     resolution: str | None
+    title: str | None
+    year: int | None
+    genre: str | None
+    description: str | None
+    show_name: str | None
+    season_number: int | None
+    episode_number: int | None
     status: str
     error_message: str | None
     created_at: UTCDatetime
@@ -137,11 +156,18 @@ class JobListResponse(BaseModel):
 class StatsResponse(BaseModel):
     total_videos: int
     total_scenes: int
-    scenes_pending: int
-    scenes_complete: int
+    scenes_searchable: int
+    scenes_unprocessed: int
     jobs_queued: int
     jobs_running: int
 
+
+
+class VideoFiltersResponse(BaseModel):
+    statuses: list[str]
+    genres: list[str]
+    years: list[int]
+    show_names: list[str]
 
 
 class DeleteRequest(BaseModel):
