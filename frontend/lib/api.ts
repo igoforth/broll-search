@@ -1,4 +1,4 @@
-import {
+import type {
   SmartSearchParams,
   SmartSearchResponse,
   DeleteResponse,
@@ -11,18 +11,16 @@ import {
   Stats,
   Video,
   VideoDetail,
+  VideoFilters,
   VideoList,
 } from "./types";
 
 const isServer = typeof window === "undefined";
 const API_BASE = isServer
-  ? (process.env.API_URL || "http://localhost:8000")
+  ? process.env.API_URL || "http://localhost:8000"
   : "/api";
 
-async function request<T>(
-  path: string,
-  options: RequestInit = {}
-): Promise<T> {
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const url = `${API_BASE}${path}`;
   const headers: HeadersInit = {
     "Content-Type": "application/json",
@@ -57,10 +55,21 @@ export async function getStats(): Promise<Stats> {
 }
 
 export async function getVideos(
-  limit = 24,
-  offset = 0
+  params: {
+    limit?: number;
+    offset?: number;
+    status?: string;
+    genre?: string;
+    year?: number;
+    show_name?: string;
+    search?: string;
+  } = {},
 ): Promise<VideoList> {
-  return request(`/videos${buildQuery({ limit, offset })}`);
+  return request(`/videos${buildQuery(params)}`);
+}
+
+export async function getVideoFilters(): Promise<VideoFilters> {
+  return request("/videos/filters");
 }
 
 export async function getVideo(videoId: string): Promise<VideoDetail> {
@@ -74,23 +83,58 @@ export async function deleteVideos(ids: string[]): Promise<DeleteResponse> {
   });
 }
 
+const CHUNK_SIZE = 50 * 1024 * 1024; // 50MB
+
 export async function uploadVideo(
   file: File,
-  onProgress?: (progress: number) => void
+  onProgress?: (progress: number) => void,
+): Promise<{ id: string; filename: string }> {
+  const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+
+  if (totalChunks <= 1) {
+    return uploadSingle(file, onProgress);
+  }
+
+  const uploadId = crypto.randomUUID();
+  let totalBytesSent = 0;
+
+  for (let i = 0; i < totalChunks; i++) {
+    const start = i * CHUNK_SIZE;
+    const end = Math.min(start + CHUNK_SIZE, file.size);
+    const blob = file.slice(start, end);
+    const chunkSize = end - start;
+
+    const result = await sendChunk(blob, uploadId, i, totalChunks, file.name, (loaded) => {
+      if (onProgress) {
+        const percent = Math.round(((totalBytesSent + loaded) / file.size) * 100);
+        onProgress(Math.min(percent, 100));
+      }
+    });
+
+    totalBytesSent += chunkSize;
+
+    if (i === totalChunks - 1) {
+      return result as { id: string; filename: string };
+    }
+  }
+
+  throw new Error("Upload failed: unexpected end of chunks");
+}
+
+function uploadSingle(
+  file: File,
+  onProgress?: (progress: number) => void,
 ): Promise<{ id: string; filename: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API_BASE}/videos/upload`);
-
     if (onProgress) {
       xhr.upload.addEventListener("progress", (event) => {
         if (event.lengthComputable) {
-          const percent = Math.round((event.loaded / event.total) * 100);
-          onProgress(percent);
+          onProgress(Math.round((event.loaded / event.total) * 100));
         }
       });
     }
-
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve(JSON.parse(xhr.responseText));
@@ -98,18 +142,51 @@ export async function uploadVideo(
         reject(new Error(xhr.responseText || `Upload failed: ${xhr.status}`));
       }
     };
-
     xhr.onerror = () => reject(new Error("Upload failed"));
-
     const formData = new FormData();
     formData.append("file", file);
     xhr.send(formData);
   });
 }
 
+function sendChunk(
+  blob: Blob,
+  uploadId: string,
+  chunkIndex: number,
+  totalChunks: number,
+  filename: string,
+  onChunkProgress: (loaded: number) => void,
+): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_BASE}/videos/upload/chunk`);
+    xhr.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable) onChunkProgress(event.loaded);
+    });
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(JSON.parse(xhr.responseText));
+      } else {
+        reject(new Error(xhr.responseText || `Chunk upload failed: ${xhr.status}`));
+      }
+    };
+    xhr.onerror = () => reject(new Error("Chunk upload failed"));
+    const formData = new FormData();
+    formData.append("chunk", blob);
+    formData.append("upload_id", uploadId);
+    formData.append("chunk_index", String(chunkIndex));
+    formData.append("total_chunks", String(totalChunks));
+    formData.append("filename", filename);
+    xhr.send(formData);
+  });
+}
+
 export async function getScenes(params: {
   video_id?: string;
-  processing_status?: string;
+  processing_tags?: string;
+  search?: string;
+  min_duration?: number;
+  max_duration?: number;
   limit?: number;
   offset?: number;
 }): Promise<SceneList> {
@@ -147,19 +224,22 @@ export async function createJob(params: {
   });
 }
 
-export async function cancelJob(jobId: string): Promise<{ job_id: string; status: string }> {
+export async function cancelJob(
+  jobId: string,
+): Promise<{ job_id: string; status: string }> {
   return request(`/jobs/${jobId}`, {
     method: "DELETE",
   });
 }
 
 export async function smartSearch(
-  params: SmartSearchParams
+  params: SmartSearchParams,
 ): Promise<SmartSearchResponse> {
   const formData = new FormData();
   formData.append("queries", JSON.stringify(params.queries));
   formData.append("segment", String(params.segment));
   formData.append("unique_scenes", String(params.unique_scenes));
+  formData.append("visualize", String(params.visualize));
   formData.append("limit", String(params.limit));
   formData.append("threshold", String(params.threshold));
   for (const image of params.images) {

@@ -33,7 +33,7 @@ export default async function SceneDetailPage({
       <div className="flex items-center justify-between">
         <Button variant="ghost" asChild>
           <Link href="/scenes">
-            <ArrowLeft className="mr-2 h-4 w-4" />
+            <ArrowLeft className="mr-2 size-4" />
             Back to Scenes
           </Link>
         </Button>

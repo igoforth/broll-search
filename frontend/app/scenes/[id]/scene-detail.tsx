@@ -6,13 +6,8 @@ import { useScene, useDeleteScenes } from "@/lib/hooks";
 import { revalidateScenes, revalidateStats } from "@/app/actions";
 import { getThumbnailUrl, getDownloadUrl } from "@/lib/api";
 import { Download, Trash2, Loader2 } from "lucide-react";
+import { formatTime } from "@/lib/utils";
 import type { SceneDetail as SceneDetailType } from "@/lib/types";
-
-function formatTime(seconds: number) {
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, "0")}`;
-}
 
 export function SceneDetail({ initialData }: { initialData: SceneDetailType }) {
   const { data: scene } = useScene(initialData.id);
@@ -81,7 +76,7 @@ export function SceneDetail({ initialData }: { initialData: SceneDetailType }) {
       <div className="flex gap-2">
         <Button asChild className="flex-1">
           <a href={getDownloadUrl(display.id)} download>
-            <Download className="mr-2 h-4 w-4" />
+            <Download className="mr-2 size-4" />
             Download
           </a>
         </Button>
@@ -92,11 +87,11 @@ export function SceneDetail({ initialData }: { initialData: SceneDetailType }) {
           className="min-w-25"
         >
           {deleteScenes.isPending ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <Loader2 className="size-4 animate-spin" />
           ) : confirmDelete ? (
             "Confirm?"
           ) : (
-            <Trash2 className="h-4 w-4" />
+            <Trash2 className="size-4" />
           )}
         </Button>
       </div>

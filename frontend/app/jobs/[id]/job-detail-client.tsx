@@ -3,44 +3,30 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { useJob, useCancelJob } from "@/lib/hooks";
-import { Loader2, X, AlertCircle } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
-import type { Job, JobResult } from "@/lib/types";
+import { useCancelJob, useJob, useJobCompletionNotifier } from "@/lib/hooks";
+import type { Job } from "@/lib/types";
+import { estimateTimeRemaining, statusVariant, timeAgo } from "@/lib/utils";
+import { AlertCircle, Loader2, X } from "lucide-react";
+import { use } from "react";
+import { getProcessedCount } from "../utils";
+import { JobDetailSkeleton } from "./skeleton";
 
-function getProcessedCount(
-  type: string,
-  result: JobResult | null,
-): number | null {
-  if (!result) return null;
-  switch (type) {
-    case "ingest":
-      return result.videos_processed ?? null;
-    case "transcribe":
-      return result.scenes_transcribed ?? null;
-    case "caption":
-      return result.scenes_captioned ?? null;
-    case "embed":
-      return result.scenes_embedded ?? null;
-    default:
-      return null;
-  }
-}
-
-const statusVariant = (status: string) =>
-  status === "completed"
-    ? "default"
-    : status === "failed"
-      ? "destructive"
-      : status === "running"
-        ? "secondary"
-        : "outline";
-
-export function JobDetail({ initialData }: { initialData: Job }) {
-  const { data: job } = useJob(initialData.job_id);
+export function JobDetail({
+  initialData,
+}: {
+  initialData: Promise<Job | string>;
+}) {
+  const resolved = use(initialData);
+  const jobId = typeof resolved === "string" ? resolved : resolved.job_id;
+  const initial = typeof resolved === "string" ? undefined : resolved;
+  const { data: job } = useJob(jobId, initial);
   const cancelJob = useCancelJob();
 
-  const display = job ?? initialData;
+  const display = job ?? initial;
+  useJobCompletionNotifier(display ? [display] : undefined);
+
+  if (!display) return <JobDetailSkeleton />;
+
   const canCancel = display.status === "running" || display.status === "queued";
 
   return (
@@ -68,24 +54,26 @@ export function JobDetail({ initialData }: { initialData: Job }) {
           <p className="text-muted-foreground">Job ID</p>
           <p className="font-mono text-xs truncate">{display.job_id}</p>
         </div>
-        {display.started_at && (
+        {timeAgo(display.started_at) && (
           <div>
             <p className="text-muted-foreground">Started</p>
-            <p className="font-medium">
-              {formatDistanceToNow(new Date(display.started_at), {
-                addSuffix: true,
-              })}
-            </p>
+            <p className="font-medium">{timeAgo(display.started_at)}</p>
           </div>
         )}
-        {display.completed_at && (
+        {display.status === "running" &&
+          (display.result?.total ?? 0) > 1 &&
+          estimateTimeRemaining(display.started_at, display.progress) && (
+            <div>
+              <p className="text-muted-foreground">Estimated remaining</p>
+              <p className="font-medium">
+                {estimateTimeRemaining(display.started_at, display.progress)}
+              </p>
+            </div>
+          )}
+        {timeAgo(display.completed_at) && (
           <div>
             <p className="text-muted-foreground">Completed</p>
-            <p className="font-medium">
-              {formatDistanceToNow(new Date(display.completed_at), {
-                addSuffix: true,
-              })}
-            </p>
+            <p className="font-medium">{timeAgo(display.completed_at)}</p>
           </div>
         )}
       </div>
@@ -95,7 +83,7 @@ export function JobDetail({ initialData }: { initialData: Job }) {
       {display.error && (
         <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
           <div className="flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+            <AlertCircle className="size-4 mt-0.5 shrink-0" />
             <p>{display.error}</p>
           </div>
         </div>
@@ -108,9 +96,9 @@ export function JobDetail({ initialData }: { initialData: Job }) {
           className="w-full"
         >
           {cancelJob.isPending ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            <Loader2 className="mr-2 size-4 animate-spin" />
           ) : (
-            <X className="mr-2 h-4 w-4" />
+            <X className="mr-2 size-4" />
           )}
           Cancel Job
         </Button>

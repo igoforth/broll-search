@@ -5,9 +5,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { SceneCardMeta } from "@/components/scene-card-meta";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -25,6 +26,7 @@ import {
   Trash2,
   Clock,
   Film,
+  Search,
   CheckSquare,
   Square,
   X,
@@ -33,26 +35,61 @@ import {
 } from "lucide-react";
 import type { SceneList } from "@/lib/types";
 
-const STATUSES = ["pending", "transcribed", "captioned", "complete"];
+const TAGS = ["transcript", "caption", "image"];
 const PAGE_SIZE = 24;
 
-function formatTime(seconds: number) {
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, "0")}`;
-}
+import { formatTime } from "@/lib/utils";
 
 export function ScenesClient({ initialData }: { initialData: SceneList }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const statusFilter = searchParams.get("status") || "";
+
+  // Read filters from URL
+  const tagsParam = searchParams.get("tags") || "";
+  const activeTags = tagsParam ? tagsParam.split(",").filter(Boolean) : [];
+  const searchFilter = searchParams.get("search") || "";
+  const minDurationFilter = searchParams.get("min_duration") || "";
+  const maxDurationFilter = searchParams.get("max_duration") || "";
+
   const [page, setPage] = useState(0);
+  const [searchInput, setSearchInput] = useState(searchFilter);
 
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
 
+  // Debounce search input
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => {
+    if (searchInput === searchFilter) return;
+    searchTimerRef.current = setTimeout(() => {
+      setFilter("search", searchInput);
+    }, 300);
+    return () => clearTimeout(searchTimerRef.current);
+  }, [searchInput]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const setFilter = (key: string, value: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (value) {
+      params.set(key, value);
+    } else {
+      params.delete(key);
+    }
+    setPage(0);
+    router.push(`/scenes?${params.toString()}`);
+  };
+
+  const toggleTag = (tag: string) => {
+    const next = activeTags.includes(tag)
+      ? activeTags.filter((t) => t !== tag)
+      : [...activeTags, tag];
+    setFilter("tags", next.join(","));
+  };
+
   const { data, isLoading, isFetching } = useScenes(
     {
-      processing_status: statusFilter || undefined,
+      processing_tags: activeTags.length > 0 ? activeTags.join(",") : undefined,
+      search: searchFilter || undefined,
+      min_duration: minDurationFilter ? Number(minDurationFilter) : undefined,
+      max_duration: maxDurationFilter ? Number(maxDurationFilter) : undefined,
       limit: PAGE_SIZE,
       offset: page * PAGE_SIZE,
     },
@@ -73,17 +110,6 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
 
   const deleteScenes = useDeleteScenes();
   const selection = useSelection(data?.scenes);
-
-  const setStatusFilter = (status: string) => {
-    const params = new URLSearchParams(searchParams.toString());
-    if (status) {
-      params.set("status", status);
-    } else {
-      params.delete("status");
-    }
-    setPage(0); // Reset to first page on filter change
-    router.push(`/scenes?${params.toString()}`);
-  };
 
   const handleBulkDelete = async () => {
     if (selection.selectedCount > 0) {
@@ -111,6 +137,12 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
   const total = data?.total || 0;
   const totalPages = Math.ceil(total / PAGE_SIZE);
 
+  const hasFilters =
+    activeTags.length > 0 ||
+    searchFilter ||
+    minDurationFilter ||
+    maxDurationFilter;
+
   return (
     <>
       <div className="flex items-center justify-between flex-wrap gap-4">
@@ -123,11 +155,11 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
                 size="sm"
                 onClick={selection.clearSelection}
               >
-                <X className="mr-2 h-4 w-4" />
+                <X className="mr-2 size-4" />
                 Clear ({selection.selectedCount})
               </Button>
               <Button variant="outline" size="sm" onClick={handleBulkDownload}>
-                <Download className="mr-2 h-4 w-4" />
+                <Download className="mr-2 size-4" />
                 Download Selected
               </Button>
               <Button
@@ -135,7 +167,7 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
                 size="sm"
                 onClick={() => setShowDeleteDialog(true)}
               >
-                <Trash2 className="mr-2 h-4 w-4" />
+                <Trash2 className="mr-2 size-4" />
                 Delete Selected
               </Button>
             </>
@@ -143,24 +175,77 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
         </div>
       </div>
 
-      <div className="flex gap-2 flex-wrap">
-        <Button
-          variant={statusFilter === "" ? "default" : "outline"}
-          size="sm"
-          onClick={() => setStatusFilter("")}
-        >
-          All
-        </Button>
-        {STATUSES.map((status) => (
+      {/* Filter bar */}
+      <div className="space-y-3">
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+          <Input
+            placeholder="Search captions and transcripts..."
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            className="pl-9"
+          />
+        </div>
+
+        <div className="flex gap-2 flex-wrap items-center">
+          {/* Tag filter toggles (multi-select) */}
           <Button
-            key={status}
-            variant={statusFilter === status ? "default" : "outline"}
+            variant={activeTags.length === 0 ? "default" : "outline"}
             size="sm"
-            onClick={() => setStatusFilter(status)}
+            onClick={() => setFilter("tags", "")}
           >
-            {status.charAt(0).toUpperCase() + status.slice(1)}
+            All
           </Button>
-        ))}
+          {TAGS.map((tag) => (
+            <Button
+              key={tag}
+              variant={activeTags.includes(tag) ? "default" : "outline"}
+              size="sm"
+              onClick={() => toggleTag(tag)}
+            >
+              {tag.charAt(0).toUpperCase() + tag.slice(1)}
+            </Button>
+          ))}
+
+          {/* Duration filters */}
+          <div className="flex items-center gap-1 ml-2">
+            <Clock className="h-3.5 w-3.5 text-muted-foreground" />
+            <Input
+              type="number"
+              placeholder="Min"
+              value={minDurationFilter}
+              onChange={(e) => setFilter("min_duration", e.target.value)}
+              className="h-8 w-20 text-sm"
+              min={0}
+              step={0.5}
+            />
+            <span className="text-muted-foreground text-sm">-</span>
+            <Input
+              type="number"
+              placeholder="Max"
+              value={maxDurationFilter}
+              onChange={(e) => setFilter("max_duration", e.target.value)}
+              className="h-8 w-20 text-sm"
+              min={0}
+              step={0.5}
+            />
+            <span className="text-xs text-muted-foreground">sec</span>
+          </div>
+
+          {hasFilters && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSearchInput("");
+                router.push("/scenes");
+              }}
+            >
+              <X className="mr-1 size-3" />
+              Clear filters
+            </Button>
+          )}
+        </div>
       </div>
 
       {showLoading ? (
@@ -171,7 +256,9 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
             <Film className="h-12 w-12 text-muted-foreground mb-4" />
-            <p className="text-muted-foreground">No scenes found</p>
+            <p className="text-muted-foreground">
+              {hasFilters ? "No scenes match your filters" : "No scenes found"}
+            </p>
           </CardContent>
         </Card>
       ) : (
@@ -189,12 +276,12 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
               >
                 {selection.isAllSelected ? (
                   <>
-                    <CheckSquare className="mr-2 h-4 w-4" />
+                    <CheckSquare className="mr-2 size-4" />
                     Deselect All
                   </>
                 ) : (
                   <>
-                    <Square className="mr-2 h-4 w-4" />
+                    <Square className="mr-2 size-4" />
                     Select All
                   </>
                 )}
@@ -211,7 +298,7 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
                   onClick={() => setPage((p) => Math.max(0, p - 1))}
                   disabled={page === 0}
                 >
-                  <ChevronLeft className="h-4 w-4" />
+                  <ChevronLeft className="size-4" />
                 </Button>
                 <span className="text-sm text-muted-foreground min-w-20 text-center">
                   Page {page + 1} of {totalPages}
@@ -224,7 +311,7 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
                   }
                   disabled={page >= totalPages - 1}
                 >
-                  <ChevronRight className="h-4 w-4" />
+                  <ChevronRight className="size-4" />
                 </Button>
               </div>
             )}
@@ -242,7 +329,7 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
                   <Checkbox
                     checked={selection.isSelected(scene.id)}
                     onCheckedChange={() => selection.toggle(scene.id)}
-                    className="h-5 w-5"
+                    className="size-5"
                   />
                 </div>
                 <Link
@@ -257,37 +344,18 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
                     unoptimized
                   />
                   <div className="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-2 py-1 rounded flex items-center gap-1">
-                    <Clock className="h-3 w-3" />
+                    <Clock className="size-3" />
                     {scene.duration.toFixed(1)}s
                   </div>
                 </Link>
                 <CardContent className="p-3">
-                  <p className="text-sm font-medium truncate">
-                    {scene.video_filename}
-                  </p>
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <span>
-                      Scene {scene.scene_index + 1} -{" "}
-                      {formatTime(scene.start_time)}
-                    </span>
-                    <Badge
-                      variant={
-                        scene.processing_status === "complete"
-                          ? "default"
-                          : scene.processing_status === "pending"
-                            ? "outline"
-                            : "secondary"
-                      }
-                    >
-                      {scene.processing_status.charAt(0).toUpperCase() +
-                        scene.processing_status.slice(1)}
-                    </Badge>
-                  </div>
-                  {scene.caption && (
-                    <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
-                      {scene.caption}
-                    </p>
-                  )}
+                  <SceneCardMeta
+                    videoFilename={scene.video_filename}
+                    sceneIndex={scene.scene_index}
+                    startTime={scene.start_time}
+                    processingTags={scene.processing_tags}
+                    caption={scene.caption}
+                  />
                 </CardContent>
               </Card>
             ))}
@@ -318,7 +386,7 @@ export function ScenesClient({ initialData }: { initialData: SceneList }) {
               disabled={deleteScenes.isPending}
             >
               {deleteScenes.isPending ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <Loader2 className="mr-2 size-4 animate-spin" />
               ) : null}
               Delete {selection.selectedCount} Scene
               {selection.selectedCount !== 1 ? "s" : ""}

@@ -5,6 +5,13 @@ export interface Video {
   duration_seconds: number | null;
   frame_rate: number | null;
   resolution: string | null;
+  title: string | null;
+  year: number | null;
+  genre: string | null;
+  description: string | null;
+  show_name: string | null;
+  season_number: number | null;
+  episode_number: number | null;
   status: string;
   scene_count: number;
   created_at: string;
@@ -29,7 +36,7 @@ export interface Scene {
   end_time: number;
   duration: number;
   caption: string | null;
-  processing_status: string;
+  processing_tags: string[];
   thumbnail_url: string;
   download_url: string;
 }
@@ -72,8 +79,8 @@ export interface JobList {
 export interface Stats {
   total_videos: number;
   total_scenes: number;
-  scenes_pending: number;
-  scenes_complete: number;
+  scenes_searchable: number;
+  scenes_unprocessed: number;
   jobs_queued: number;
   jobs_running: number;
 }
@@ -82,10 +89,12 @@ export interface SearchResult {
   scene_id: string;
   video_id: string;
   video_filename: string;
+  scene_index: number;
   start_time: number;
   end_time: number;
   duration: number;
   caption: string | null;
+  processing_tags: string[];
   similarity_score: number;
   thumbnail_url: string;
 }
@@ -99,6 +108,8 @@ export interface SearchSegment {
   segment_index: number;
   text: string;
   query_type: "text" | "image";
+  visual_query: string | null;
+  visual_reasoning: string | null;
   suggestions: SearchResult[];
 }
 
@@ -107,6 +118,7 @@ export interface SmartSearchParams {
   images: File[];
   segment: boolean;
   unique_scenes: boolean;
+  visualize: boolean;
   limit: number;
   threshold: number;
 }
@@ -116,12 +128,20 @@ export interface SmartSearchResponse {
   query_time_ms: number;
   segmented: boolean;
   unique_mode: boolean;
+  visualized: boolean;
 }
 
 export interface HealthStatus {
   status: string;
   database: string;
   jobs_queued: number;
+}
+
+export interface VideoFilters {
+  statuses: string[];
+  genres: string[];
+  years: number[];
+  show_names: string[];
 }
 
 export interface DeleteResponse {

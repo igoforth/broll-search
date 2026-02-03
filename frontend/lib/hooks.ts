@@ -1,9 +1,11 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import * as api from "./api";
 import { revalidateJobs, revalidateStats } from "@/app/actions";
-import type { SceneList, Stats, JobList, VideoList } from "./types";
+import { requestNotificationPermission, sendJobNotification } from "./notifications";
+import { useJobSSE, useJobsSSE } from "./sse";
+import type { Job, SceneList, Stats, JobList, VideoFilters, VideoList } from "./types";
 
 export function useHealth() {
   return useQuery({
@@ -14,24 +16,41 @@ export function useHealth() {
 }
 
 export function useStats(initialData?: Stats | null) {
+  const sseStatus = useJobsSSE();
+
   return useQuery({
     queryKey: ["stats"],
     queryFn: api.getStats,
     initialData: initialData ?? undefined,
-    refetchInterval: 5000,
+    refetchInterval: sseStatus === "connected" ? false : 5000,
   });
 }
 
 export function useVideos(
-  limit = 24,
-  offset = 0,
+  params: {
+    limit?: number;
+    offset?: number;
+    status?: string;
+    genre?: string;
+    year?: number;
+    show_name?: string;
+    search?: string;
+  },
   options?: { initialData?: VideoList }
 ) {
   return useQuery({
-    queryKey: ["videos", limit, offset],
-    queryFn: () => api.getVideos(limit, offset),
+    queryKey: ["videos", params],
+    queryFn: () => api.getVideos(params),
     initialData: options?.initialData,
     refetchInterval: 5000,
+  });
+}
+
+export function useVideoFilters() {
+  return useQuery({
+    queryKey: ["videoFilters"],
+    queryFn: api.getVideoFilters,
+    staleTime: 30000,
   });
 }
 
@@ -61,7 +80,10 @@ export function useDeleteVideos() {
 export function useScenes(
   params: {
     video_id?: string;
-    processing_status?: string;
+    processing_tags?: string;
+    search?: string;
+    min_duration?: number;
+    max_duration?: number;
     limit?: number;
     offset?: number;
   },
@@ -100,20 +122,27 @@ export function useDeleteScenes() {
 }
 
 export function useJobs(status?: string, initialData?: JobList | null) {
+  const sseStatus = useJobsSSE();
+
   return useQuery({
     queryKey: ["jobs", status],
     queryFn: () => api.getJobs(status),
     initialData: initialData ?? undefined,
-    refetchInterval: 2000,
+    refetchInterval: sseStatus === "connected" && !status ? false : 2000,
   });
 }
 
-export function useJob(jobId: string) {
+export function useJob(jobId: string, initialData?: Job) {
+  const sseStatus = useJobSSE(jobId || null);
+
   return useQuery({
     queryKey: ["job", jobId],
     queryFn: () => api.getJob(jobId),
     enabled: !!jobId,
+    initialData,
     refetchInterval: (query) => {
+      if (sseStatus === "connected") return false;
+
       const data = query.state.data;
       if (data?.status === "completed" || data?.status === "failed" || data?.status === "cancelled") {
         return false;
@@ -128,6 +157,7 @@ export function useCreateJob() {
   return useMutation({
     mutationFn: api.createJob,
     onSuccess: async (data) => {
+      requestNotificationPermission();
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
       toast.success(`Started ${data.type} job`);
       await revalidateJobs();
@@ -206,6 +236,26 @@ export function useSmartSearch() {
   });
 }
 
+
+export function useJobCompletionNotifier(jobs: Job[] | undefined) {
+  const prevStatuses = useRef<Map<string, string>>(new Map());
+
+  useEffect(() => {
+    if (!jobs) return;
+    const prev = prevStatuses.current;
+    for (const job of jobs) {
+      const oldStatus = prev.get(job.job_id);
+      if (
+        oldStatus &&
+        oldStatus !== job.status &&
+        (job.status === "completed" || job.status === "failed")
+      ) {
+        sendJobNotification(job.type, job.status, job.error ?? undefined);
+      }
+      prev.set(job.job_id, job.status);
+    }
+  }, [jobs]);
+}
 
 export function useSelection<T extends { id: string }>(items: T[] | undefined) {
   const [selected, setSelected] = useState<Set<string>>(new Set());

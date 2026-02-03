@@ -137,9 +137,9 @@ export function UploadClient() {
               {pendingCount > 0 && (
                 <Button size="sm" onClick={uploadAll} disabled={isUploading}>
                   {isUploading ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    <Loader2 className="mr-2 size-4 animate-spin" />
                   ) : (
-                    <Upload className="mr-2 h-4 w-4" />
+                    <Upload className="mr-2 size-4" />
                   )}
                   Upload All
                 </Button>
@@ -153,7 +153,7 @@ export function UploadClient() {
                   key={index}
                   className="flex items-center gap-3 rounded-md border p-3"
                 >
-                  <File className="h-5 w-5 text-muted-foreground shrink-0" />
+                  <File className="size-5 text-muted-foreground shrink-0" />
                   <div className="flex-1 min-w-0">
                     <p className="font-medium truncate">{upload.file.name}</p>
                     <p className="text-sm text-muted-foreground">
@@ -180,10 +180,10 @@ export function UploadClient() {
                       </span>
                     )}
                     {upload.status === "success" && (
-                      <CheckCircle className="h-5 w-5 text-green-500" />
+                      <CheckCircle className="size-5 text-green-500" />
                     )}
                     {upload.status === "error" && (
-                      <XCircle className="h-5 w-5 text-destructive" />
+                      <XCircle className="size-5 text-destructive" />
                     )}
                   </div>
                 </div>
@@ -207,7 +207,7 @@ export function UploadClient() {
               </div>
               <Button onClick={handleIngest} disabled={startIngest.isPending}>
                 {startIngest.isPending ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  <Loader2 className="mr-2 size-4 animate-spin" />
                 ) : null}
                 Start Ingestion
               </Button>

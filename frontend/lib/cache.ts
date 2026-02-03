@@ -37,7 +37,7 @@ export async function getCachedVideos(): Promise<VideoList> {
   "use cache";
   cacheTag("videos");
   try {
-    return await api.getVideos(24, 0);
+    return await api.getVideos({ limit: 24 });
   } catch {
     return { videos: [], total: 0 };
   }
@@ -65,12 +65,12 @@ export async function getCachedScene(id: string) {
   }
 }
 
-export async function getCachedScenes(status?: string) {
+export async function getCachedScenes(tags?: string) {
   "use cache";
   cacheTag("scenes");
   try {
     return await api.getScenes({
-      processing_status: status || undefined,
+      processing_tags: tags || undefined,
       limit: 24,
     });
   } catch {

@@ -3,10 +3,12 @@
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -15,7 +17,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useVideos, useDeleteVideos, useSelection } from "@/lib/hooks";
+import {
+  useVideos,
+  useVideoFilters,
+  useDeleteVideos,
+  useSelection,
+} from "@/lib/hooks";
 import {
   revalidateVideos,
   revalidateStats,
@@ -27,14 +34,15 @@ import {
   Trash2,
   Film,
   Clock,
+  Search,
   CheckSquare,
   Square,
   X,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
-import type { Video, VideoList } from "@/lib/types";
+import { timeAgo } from "@/lib/utils";
+import type { VideoList } from "@/lib/types";
 
 function formatDuration(seconds: number | null) {
   if (!seconds) return "Unknown";
@@ -43,13 +51,56 @@ function formatDuration(seconds: number | null) {
   return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 
+const STATUSES = ["pending", "processing", "completed", "failed"];
 const PAGE_SIZE = 24;
 
 export function VideosClient({ initialData }: { initialData: VideoList }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  // Read filters from URL
+  const statusFilter = searchParams.get("status") || "";
+  const genreFilter = searchParams.get("genre") || "";
+  const yearFilter = searchParams.get("year") || "";
+  const showNameFilter = searchParams.get("show_name") || "";
+  const searchFilter = searchParams.get("search") || "";
+
   const [page, setPage] = useState(0);
+  const [searchInput, setSearchInput] = useState(searchFilter);
+
+  // Debounce search input
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => {
+    if (searchInput === searchFilter) return;
+    searchTimerRef.current = setTimeout(() => {
+      setFilter("search", searchInput);
+    }, 300);
+    return () => clearTimeout(searchTimerRef.current);
+  }, [searchInput]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const setFilter = (key: string, value: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (value) {
+      params.set(key, value);
+    } else {
+      params.delete(key);
+    }
+    setPage(0);
+    router.push(`/videos?${params.toString()}`);
+  };
+
+  const { data: filtersData } = useVideoFilters();
+
   const { data, isLoading, isFetching } = useVideos(
-    PAGE_SIZE,
-    page * PAGE_SIZE,
+    {
+      limit: PAGE_SIZE,
+      offset: page * PAGE_SIZE,
+      status: statusFilter || undefined,
+      genre: genreFilter || undefined,
+      year: yearFilter ? Number(yearFilter) : undefined,
+      show_name: showNameFilter || undefined,
+      search: searchFilter || undefined,
+    },
     { initialData },
   );
   const videos = data?.videos || initialData.videos;
@@ -84,6 +135,9 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
     }
   };
 
+  const hasFilters =
+    statusFilter || genreFilter || yearFilter || showNameFilter || searchFilter;
+
   return (
     <>
       <div className="flex items-center justify-between">
@@ -96,7 +150,7 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
                 size="sm"
                 onClick={selection.clearSelection}
               >
-                <X className="mr-2 h-4 w-4" />
+                <X className="mr-2 size-4" />
                 Clear ({selection.selectedCount})
               </Button>
               <Button
@@ -104,7 +158,7 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
                 size="sm"
                 onClick={() => setShowDeleteDialog(true)}
               >
-                <Trash2 className="mr-2 h-4 w-4" />
+                <Trash2 className="mr-2 size-4" />
                 Delete Selected
               </Button>
             </>
@@ -112,6 +166,97 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
           <Button asChild>
             <Link href="/videos/upload">Upload Videos</Link>
           </Button>
+        </div>
+      </div>
+
+      {/* Filter bar */}
+      <div className="space-y-3">
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+          <Input
+            placeholder="Search by title or filename..."
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            className="pl-9"
+          />
+        </div>
+
+        <div className="flex gap-2 flex-wrap items-center">
+          {/* Status buttons */}
+          <Button
+            variant={statusFilter === "" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setFilter("status", "")}
+          >
+            All
+          </Button>
+          {STATUSES.map((s) => (
+            <Button
+              key={s}
+              variant={statusFilter === s ? "default" : "outline"}
+              size="sm"
+              onClick={() => setFilter("status", s)}
+            >
+              {s.charAt(0).toUpperCase() + s.slice(1)}
+            </Button>
+          ))}
+
+          {/* Metadata dropdowns */}
+          {filtersData && filtersData.genres.length > 0 && (
+            <select
+              value={genreFilter}
+              onChange={(e) => setFilter("genre", e.target.value)}
+              className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+            >
+              <option value="">All genres</option>
+              {filtersData.genres.map((g) => (
+                <option key={g} value={g}>
+                  {g}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {filtersData && filtersData.years.length > 0 && (
+            <select
+              value={yearFilter}
+              onChange={(e) => setFilter("year", e.target.value)}
+              className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+            >
+              <option value="">All years</option>
+              {filtersData.years.map((y) => (
+                <option key={y} value={String(y)}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {filtersData && filtersData.show_names.length > 0 && (
+            <select
+              value={showNameFilter}
+              onChange={(e) => setFilter("show_name", e.target.value)}
+              className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+            >
+              <option value="">All shows</option>
+              {filtersData.show_names.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {hasFilters && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => router.push("/videos")}
+            >
+              <X className="mr-1 size-3" />
+              Clear filters
+            </Button>
+          )}
         </div>
       </div>
 
@@ -123,10 +268,14 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
             <Film className="h-12 w-12 text-muted-foreground mb-4" />
-            <p className="text-muted-foreground">No videos yet</p>
-            <Button asChild className="mt-4">
-              <Link href="/videos/upload">Upload your first video</Link>
-            </Button>
+            <p className="text-muted-foreground">
+              {hasFilters ? "No videos match your filters" : "No videos yet"}
+            </p>
+            {!hasFilters && (
+              <Button asChild className="mt-4">
+                <Link href="/videos/upload">Upload your first video</Link>
+              </Button>
+            )}
           </CardContent>
         </Card>
       ) : (
@@ -144,12 +293,12 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
               >
                 {selection.isAllSelected ? (
                   <>
-                    <CheckSquare className="mr-2 h-4 w-4" />
+                    <CheckSquare className="mr-2 size-4" />
                     Deselect All
                   </>
                 ) : (
                   <>
-                    <Square className="mr-2 h-4 w-4" />
+                    <Square className="mr-2 size-4" />
                     Select All
                   </>
                 )}
@@ -166,7 +315,7 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
                   onClick={() => setPage((p) => Math.max(0, p - 1))}
                   disabled={page === 0}
                 >
-                  <ChevronLeft className="h-4 w-4" />
+                  <ChevronLeft className="size-4" />
                 </Button>
                 <span className="text-sm text-muted-foreground min-w-20 text-center">
                   Page {page + 1} of {totalPages}
@@ -179,7 +328,7 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
                   }
                   disabled={page >= totalPages - 1}
                 >
-                  <ChevronRight className="h-4 w-4" />
+                  <ChevronRight className="size-4" />
                 </Button>
               </div>
             )}
@@ -197,7 +346,7 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
                   <Checkbox
                     checked={selection.isSelected(video.id)}
                     onCheckedChange={() => selection.toggle(video.id)}
-                    className="h-5 w-5"
+                    className="size-5"
                   />
                 </div>
                 <Link href={`/videos/${video.id}`}>
@@ -219,14 +368,26 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
                 </Link>
                 <CardContent className="p-4">
                   <Link href={`/videos/${video.id}`} className="block min-w-0">
-                    <h3 className="font-medium truncate">{video.filename}</h3>
+                    <h3 className="font-medium truncate">
+                      {video.title || video.filename}
+                    </h3>
                   </Link>
+                  {video.title && (
+                    <p className="text-xs text-muted-foreground truncate">
+                      {video.filename}
+                    </p>
+                  )}
                   <div className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
-                    <Clock className="h-3 w-3" />
+                    <Clock className="size-3" />
                     {formatDuration(video.duration_seconds)}
                     <span className="mx-1">-</span>
                     {video.scene_count} scenes
                   </div>
+                  {(video.genre || video.year) && (
+                    <div className="mt-1 text-xs text-muted-foreground truncate">
+                      {[video.genre, video.year].filter(Boolean).join(" · ")}
+                    </div>
+                  )}
                   <div className="mt-2 flex items-center gap-2">
                     <Badge
                       variant={
@@ -240,9 +401,7 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
                       {video.status}
                     </Badge>
                     <span className="text-xs text-muted-foreground">
-                      {formatDistanceToNow(new Date(video.created_at), {
-                        addSuffix: true,
-                      })}
+                      {timeAgo(video.created_at)}
                     </span>
                   </div>
                 </CardContent>
@@ -275,7 +434,7 @@ export function VideosClient({ initialData }: { initialData: VideoList }) {
               disabled={deleteVideos.isPending}
             >
               {deleteVideos.isPending ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <Loader2 className="mr-2 size-4 animate-spin" />
               ) : null}
               Delete {selection.selectedCount} Video
               {selection.selectedCount !== 1 ? "s" : ""}

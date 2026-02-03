@@ -8,7 +8,7 @@ import { VideoDetail } from "./video-detail";
 
 export async function generateStaticParams() {
   try {
-    const videos = await getVideos(1000, 0);
+    const { videos } = await getVideos({ limit: 1000 });
     if (videos.length === 0) {
       return [{ id: "_" }];
     }
@@ -33,7 +33,7 @@ export default async function VideoDetailPage({
       <div className="flex items-center justify-between">
         <Button variant="ghost" asChild>
           <Link href="/videos">
-            <ArrowLeft className="mr-2 h-4 w-4" />
+            <ArrowLeft className="mr-2 size-4" />
             Back to Videos
           </Link>
         </Button>

@@ -1,15 +1,17 @@
-import { Suspense } from "react";
-import Link from "next/link";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Upload, Search } from "lucide-react";
-import { getCachedStats, getCachedJobs } from "@/lib/cache";
+import { getCachedJobs, getCachedStats } from "@/lib/cache";
+import { statusVariant } from "@/lib/utils";
+import { Search, Upload } from "lucide-react";
+import Link from "next/link";
+import { Suspense } from "react";
 import {
+  CancelJobButton,
+  JobNotifier,
   PipelineActions,
   StatsCards,
-  CancelJobButton,
 } from "./dashboard-client";
 
 function StatsCardsSkeleton() {
@@ -19,7 +21,7 @@ function StatsCardsSkeleton() {
         <Card key={i}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <Skeleton className="h-4 w-24" />
-            <Skeleton className="h-4 w-4" />
+            <Skeleton className="size-4" />
           </CardHeader>
           <CardContent>
             <Skeleton className="h-8 w-16" />
@@ -32,22 +34,22 @@ function StatsCardsSkeleton() {
 
 function PipelineActionsSkeleton() {
   return (
-    <div className="grid grid-cols-2 gap-2">
-      {[...Array(4)].map((_, i) => (
-        <Skeleton key={i} className="h-9 w-full" />
-      ))}
+    <div className="space-y-3">
+      <div>
+        <Skeleton className="h-3 w-40 mb-1.5" />
+        <Skeleton className="h-9 w-full" />
+      </div>
+      <div>
+        <Skeleton className="h-3 w-56 mb-1.5" />
+        <div className="grid grid-cols-3 gap-2">
+          {[...Array(3)].map((_, i) => (
+            <Skeleton key={i} className="h-9 w-full" />
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
-
-const statusVariant = (status: string) =>
-  status === "completed"
-    ? "default"
-    : status === "failed"
-      ? "destructive"
-      : status === "running"
-        ? "secondary"
-        : "outline";
 
 export default async function Dashboard() {
   const [stats, jobs] = await Promise.all([getCachedStats(), getCachedJobs()]);
@@ -55,11 +57,12 @@ export default async function Dashboard() {
 
   return (
     <div className="space-y-6">
+      <JobNotifier />
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-2xl font-bold">Dashboard</h1>
         <Button asChild variant="outline" size="sm">
           <Link href="/search">
-            <Search className="mr-2 h-4 w-4" />
+            <Search className="mr-2 size-4" />
             Smart Search
           </Link>
         </Button>
@@ -119,9 +122,6 @@ export default async function Dashboard() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div>
-              <p className="text-xs font-medium text-muted-foreground mb-2">
-                Pipeline
-              </p>
               <Suspense fallback={<PipelineActionsSkeleton />}>
                 <PipelineActions />
               </Suspense>
@@ -133,13 +133,13 @@ export default async function Dashboard() {
               <div className="grid grid-cols-1 gap-2">
                 <Button asChild variant="ghost" className="justify-start">
                   <Link href="/videos/upload">
-                    <Upload className="mr-2 h-4 w-4" />
+                    <Upload className="mr-2 size-4" />
                     Upload Videos
                   </Link>
                 </Button>
                 <Button asChild variant="ghost" className="justify-start">
                   <Link href="/search">
-                    <Search className="mr-2 h-4 w-4" />
+                    <Search className="mr-2 size-4" />
                     Smart Search
                   </Link>
                 </Button>

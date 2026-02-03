@@ -6,6 +6,8 @@ import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Image from "@tiptap/extension-image";
 import Placeholder from "@tiptap/extension-placeholder";
+import { Badge } from "@/components/ui/badge";
+import { SceneCardMeta } from "@/components/scene-card-meta";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -13,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -20,6 +23,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { useSmartSearch } from "@/lib/hooks";
 import { getThumbnailUrl, getDownloadUrl } from "@/lib/api";
+import { formatTime } from "@/lib/utils";
 import {
   Search,
   Loader2,
@@ -29,12 +33,6 @@ import {
   Check,
 } from "lucide-react";
 import type { SearchResult, SearchSegment, QueryItem } from "@/lib/types";
-
-function formatTime(seconds: number) {
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, "0")}`;
-}
 
 // --- Scene Cards ---
 
@@ -65,11 +63,18 @@ function SceneCard({
           <span className="text-primary font-medium">
             {(scene.similarity_score * 100).toFixed(0)}%
           </span>
-          <Clock className="h-3 w-3" />
-          <span>{scene.duration.toFixed(1)}s</span>
+          <span className="inline-flex items-center gap-1">
+            <Clock className="size-3" />
+            {formatTime(scene.start_time)} · {scene.duration.toFixed(1)}s
+          </span>
+          {scene.processing_tags.map((tag) => (
+            <Badge key={tag} variant="secondary" className="text-[10px] px-1.5 py-0">
+              {tag.charAt(0).toUpperCase() + tag.slice(1)}
+            </Badge>
+          ))}
         </div>
       </div>
-      <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+      <ChevronRight className="size-4 text-muted-foreground shrink-0" />
     </div>
   );
 }
@@ -106,6 +111,8 @@ function SelectedSceneCard({
               <span className="font-semibold">
                 {(scene.similarity_score * 100).toFixed(0)}% match
               </span>
+              <span>·</span>
+              <span>{formatTime(scene.start_time)}</span>
               <span>·</span>
               <span>{scene.duration.toFixed(1)}s</span>
             </div>
@@ -171,10 +178,15 @@ function PoolSceneCard({
           <span className="text-primary font-medium">
             {(scene.similarity_score * 100).toFixed(0)}%
           </span>
-          <Clock className="h-3 w-3" />
-          <span>
+          <span className="inline-flex items-center gap-1">
+            <Clock className="size-3" />
             {formatTime(scene.start_time)} - {formatTime(scene.end_time)}
           </span>
+          {scene.processing_tags.map((tag) => (
+            <Badge key={tag} variant="secondary" className="text-[10px] px-1.5 py-0">
+              {tag.charAt(0).toUpperCase() + tag.slice(1)}
+            </Badge>
+          ))}
         </div>
       </div>
       <div className="flex items-center gap-2 shrink-0">
@@ -221,6 +233,9 @@ function PreviewDialog({
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>Scene Preview</DialogTitle>
+          <DialogDescription className="sr-only">
+            Preview the selected scene with video playback and metadata
+          </DialogDescription>
         </DialogHeader>
         {scene && (
           <div className="space-y-4">
@@ -263,7 +278,7 @@ function PreviewDialog({
             )}
             <Button asChild className="w-full">
               <a href={getDownloadUrl(scene.scene_id)} download>
-                <Download className="mr-2 h-4 w-4" />
+                <Download className="mr-2 size-4" />
                 Download Clip
               </a>
             </Button>
@@ -330,6 +345,7 @@ export function SearchClient() {
   // Toggles
   const [segmentInput, setSegmentInput] = useState(false);
   const [uniqueScenes, setUniqueScenes] = useState(false);
+  const [visualize, setVisualize] = useState(false);
 
   // Editor content tracking
   const [editorHasText, setEditorHasText] = useState(false);
@@ -494,6 +510,7 @@ export function SearchClient() {
       images,
       segment: effectiveSegment,
       unique_scenes: uniqueScenes && effectiveSegment,
+      visualize,
       limit: effectiveSegment ? 5 : 20,
       threshold: 0.2,
     });
@@ -580,6 +597,22 @@ export function SearchClient() {
                   </p>
                 </div>
               </div>
+
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="visualize"
+                  checked={visualize}
+                  onCheckedChange={setVisualize}
+                />
+                <div>
+                  <Label htmlFor="visualize" className="text-sm">
+                    Visualize
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    AI plans visual search queries for each segment
+                  </p>
+                </div>
+              </div>
             </div>
 
             <Button
@@ -587,9 +620,9 @@ export function SearchClient() {
               disabled={smartSearch.isPending || !hasContent}
             >
               {smartSearch.isPending ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <Loader2 className="mr-2 size-4 animate-spin" />
               ) : (
-                <Search className="mr-2 h-4 w-4" />
+                <Search className="mr-2 size-4" />
               )}
               Search
             </Button>
@@ -665,7 +698,7 @@ function FlatResults({
           </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-            {allResults.map((result) => (
+            {allResults.map((result, index) => (
               <Card
                 key={result.scene_id}
                 className="overflow-hidden cursor-pointer hover:ring-2 hover:ring-primary transition-all"
@@ -678,24 +711,24 @@ function FlatResults({
                     fill
                     className="object-cover"
                     unoptimized
+                    {...(index < 4 && { priority: true })}
                   />
                   <div className="absolute top-2 right-2 bg-primary text-primary-foreground text-xs px-2 py-1 rounded font-medium">
                     {(result.similarity_score * 100).toFixed(0)}%
                   </div>
                   <div className="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-2 py-1 rounded flex items-center gap-1">
-                    <Clock className="h-3 w-3" />
+                    <Clock className="size-3" />
                     {result.duration.toFixed(1)}s
                   </div>
                 </div>
                 <CardContent className="p-3">
-                  <p className="text-sm font-medium truncate">
-                    {result.video_filename}
-                  </p>
-                  {result.caption && (
-                    <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
-                      {result.caption}
-                    </p>
-                  )}
+                  <SceneCardMeta
+                    videoFilename={result.video_filename}
+                    sceneIndex={result.scene_index}
+                    startTime={result.start_time}
+                    processingTags={result.processing_tags}
+                    caption={result.caption}
+                  />
                 </CardContent>
               </Card>
             ))}
@@ -734,7 +767,19 @@ function SegmentResults({
                   <span className="bg-primary text-primary-foreground text-xs font-medium px-2 py-1 rounded shrink-0">
                     {segment.segment_index + 1}
                   </span>
-                  <p className="text-sm font-medium">{segment.text}</p>
+                  <div>
+                    <p className="text-sm font-medium">{segment.text}</p>
+                    {segment.visual_reasoning && (
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {segment.visual_reasoning}
+                      </p>
+                    )}
+                    {segment.visual_query && (
+                      <p className="text-xs text-muted-foreground mt-1 italic">
+                        Searching: {segment.visual_query}
+                      </p>
+                    )}
+                  </div>
                 </div>
                 {segment.suggestions.length === 0 ? (
                   <p className="text-sm text-muted-foreground ml-8">
@@ -808,9 +853,21 @@ function SegmentAssignment({
                       <span className="bg-primary text-primary-foreground text-xs font-medium px-2 py-1 rounded shrink-0">
                         {segment.segment_index + 1}
                       </span>
-                      <p className="text-sm font-medium leading-relaxed">
-                        {segment.text}
-                      </p>
+                      <div>
+                        <p className="text-sm font-medium leading-relaxed">
+                          {segment.text}
+                        </p>
+                        {segment.visual_reasoning && (
+                          <p className="text-xs text-muted-foreground mt-1">
+                            {segment.visual_reasoning}
+                          </p>
+                        )}
+                        {segment.visual_query && (
+                          <p className="text-xs text-muted-foreground mt-1 italic">
+                            Searching: {segment.visual_query}
+                          </p>
+                        )}
+                      </div>
                     </div>
 
                     {chosen ? (

@@ -18,10 +18,11 @@ const getBody = (request: NextRequest): Promise<BodyInit | null> => {
 
 const proxyRequest = (request: NextRequest, path: string) => {
   const url = `${API_URL}/${path}${request.nextUrl.search}`;
+  const headers: HeadersInit = {};
   const contentType = request.headers.get("content-type");
-  const headers: HeadersInit = contentType
-    ? { "content-type": contentType }
-    : {};
+  if (contentType) headers["content-type"] = contentType;
+  const contentLength = request.headers.get("content-length");
+  if (contentLength) headers["content-length"] = contentLength;
 
   return getBody(request)
     .then((body) => {

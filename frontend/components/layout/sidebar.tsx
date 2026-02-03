@@ -26,7 +26,7 @@ export function Sidebar() {
   return (
     <aside className="hidden md:flex h-full w-64 flex-col border-r bg-muted/30">
       <div className="flex h-14 items-center border-b px-4">
-        <FolderOpen className="mr-2 h-5 w-5" />
+        <FolderOpen className="mr-2 size-5" />
         <span className="font-semibold">B-Roll Search</span>
       </div>
       <nav className="flex-1 space-y-1 p-2">
@@ -47,7 +47,7 @@ export function Sidebar() {
                   : "hover:bg-muted",
               )}
             >
-              <Icon className="h-4 w-4" />
+              <Icon className="size-4" />
               {item.label}
             </Link>
           );

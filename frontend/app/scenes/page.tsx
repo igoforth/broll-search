@@ -6,10 +6,10 @@ import { Loader2 } from "lucide-react";
 async function ScenesContent({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string }>;
+  searchParams: Promise<{ tags?: string }>;
 }) {
-  const { status } = await searchParams;
-  const initialData = await getCachedScenes(status);
+  const { tags } = await searchParams;
+  const initialData = await getCachedScenes(tags);
 
   return <ScenesClient initialData={initialData} />;
 }
@@ -17,7 +17,7 @@ async function ScenesContent({
 export default function ScenesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string }>;
+  searchParams: Promise<{ tags?: string }>;
 }) {
   return (
     <div className="space-y-6">
