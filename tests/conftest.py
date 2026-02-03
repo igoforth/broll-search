@@ -75,15 +75,15 @@ async def mock_session_factory(mock_session):
 
 
 @pytest.fixture
-def mock_job() -> Job:
-    """Create a mock job for testing."""
-    return Job(
-        id=uuid.uuid4(),
-        type="test",
-        status="queued",
-        progress=0.0,
-        created_at=datetime.now(UTC),
-    )
+def mock_job():
+    """Create a mock JobHandle for testing."""
+    job = MagicMock()
+    job.id = str(uuid.uuid4())
+    job.progress = 0.0
+    job.result = None
+    job.cancelled = False
+    job.check_cancelled = MagicMock()
+    return job
 
 
 @pytest_asyncio.fixture
@@ -122,12 +122,11 @@ def sample_scene(sample_video) -> Scene:
         start_time=0.0,
         end_time=5.0,
         keyframe_path="/tmp/test/keyframe.jpg",
-        scene_clip_path="/tmp/test/clip.mp4",
-        scene_path="/tmp/test/scene.mp4",
         caption="test caption, outdoor, walking",
+        transcript_embedding=[0.1] * 1024,
         caption_embedding=[0.1] * 1024,
         image_embedding=[0.1] * 1024,
-        processing_status="complete",
+        processing_tags=["transcript", "caption", "image"],
     )
 
 
@@ -219,18 +218,6 @@ def mock_httpx_response():
     }
     response.raise_for_status = MagicMock()
     return response
-
-
-@pytest.fixture
-def mock_openai_completion():
-    """Create a mock OpenAI completion response."""
-    completion = MagicMock()
-    completion.choices = [
-        MagicMock(
-            message=MagicMock(content='{"tags": ["person", "walking", "park", "outdoor", "sunny"]}')
-        )
-    ]
-    return completion
 
 
 # --- File System Fixtures ---

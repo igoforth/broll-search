@@ -1,99 +1,86 @@
 """Tests for the captioning service."""
 
 import json
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import httpx
 
 from src.services.captioning import (
+    CAPTION_PROMPT,
+    CAPTION_PROMPT_WITH_AUDIO,
+    _extract_tags,
+    _get_client,
     generate_caption,
-    _get_media_type,
-    _get_openai_client,
-    MOLMO_PROMPT,
-    MOLMO_PROMPT_WITH_AUDIO,
 )
 
 
-class TestGetMediaType:
-    """Tests for _get_media_type function."""
-
-    def test_mp4_extension(self):
-        """Test MP4 file returns video/mp4."""
-        assert _get_media_type(Path("video.mp4")) == "video/mp4"
-
-    def test_m4v_extension(self):
-        """Test M4V file returns video/mp4."""
-        assert _get_media_type(Path("video.m4v")) == "video/mp4"
-
-    def test_webm_extension(self):
-        """Test WebM file returns video/webm."""
-        assert _get_media_type(Path("video.webm")) == "video/webm"
-
-    def test_mov_extension(self):
-        """Test MOV file returns video/quicktime."""
-        assert _get_media_type(Path("video.mov")) == "video/quicktime"
-
-    def test_uppercase_extension(self):
-        """Test uppercase extension is handled correctly."""
-        assert _get_media_type(Path("VIDEO.MP4")) == "video/mp4"
-        assert _get_media_type(Path("VIDEO.MOV")) == "video/quicktime"
-
-    def test_unknown_extension_defaults_to_mp4(self):
-        """Test unknown extension defaults to video/mp4."""
-        assert _get_media_type(Path("video.avi")) == "video/mp4"
-        assert _get_media_type(Path("video.mkv")) == "video/mp4"
-        assert _get_media_type(Path("video.unknown")) == "video/mp4"
-
-    def test_no_extension(self):
-        """Test file without extension defaults to video/mp4."""
-        assert _get_media_type(Path("videofile")) == "video/mp4"
-
-    def test_double_extension(self):
-        """Test file with multiple dots uses last extension."""
-        assert _get_media_type(Path("video.backup.mp4")) == "video/mp4"
-        assert _get_media_type(Path("video.mp4.mov")) == "video/quicktime"
+def _mock_response(content: str) -> MagicMock:
+    """Create a mock ChatResponse with the given content."""
+    response = MagicMock()
+    response.choices = [MagicMock(message=MagicMock(content=content))]
+    return response
 
 
-class TestGetOpenAIClient:
-    """Tests for _get_openai_client function."""
+def _mock_empty_response() -> MagicMock:
+    """Create a mock ChatResponse with no choices."""
+    response = MagicMock()
+    response.choices = []
+    return response
+
+
+@pytest.fixture
+def mock_client():
+    """Create a mock OpenRouter client."""
+    client = MagicMock()
+    client.chat = MagicMock()
+    client.chat.send_async = AsyncMock()
+    return client
+
+
+class TestGetClient:
+    """Tests for _get_client function."""
 
     @pytest.fixture(autouse=True)
     def reset_client_cache(self):
-        """Reset the global client cache before each test."""
         import src.services.captioning as cap
 
-        cap._openai_client = None
+        cap._client = None
         yield
 
     def test_client_creation(self, mock_settings):
-        """Test that client is created with correct configuration."""
         with patch("src.services.captioning.settings", mock_settings):
-            with patch("src.services.captioning.AsyncOpenAI") as mock_openai:
-                mock_client = MagicMock()
-                mock_openai.return_value = mock_client
+            with patch("src.services.captioning.OpenRouter") as mock_or:
+                mock_instance = MagicMock()
+                mock_or.return_value = mock_instance
 
-                client = _get_openai_client()
+                client = _get_client()
 
-                mock_openai.assert_called_once_with(
-                    base_url="https://openrouter.ai/api/v1",
-                    api_key=mock_settings.openrouter_api_key,
-                )
-                assert client is mock_client
+                mock_or.assert_called_once()
+                assert mock_or.call_args.kwargs["api_key"] == mock_settings.openrouter_api_key
+                assert client is mock_instance
 
     def test_client_caching(self, mock_settings):
-        """Test that client is cached on subsequent calls."""
         with patch("src.services.captioning.settings", mock_settings):
-            with patch("src.services.captioning.AsyncOpenAI") as mock_openai:
-                mock_client = MagicMock()
-                mock_openai.return_value = mock_client
+            with patch("src.services.captioning.OpenRouter") as mock_or:
+                mock_or.return_value = MagicMock()
 
-                client1 = _get_openai_client()
-                client2 = _get_openai_client()
+                client1 = _get_client()
+                client2 = _get_client()
 
                 assert client1 is client2
-                mock_openai.assert_called_once()
+                mock_or.assert_called_once()
+
+    def test_client_has_retry_config(self, mock_settings):
+        with patch("src.services.captioning.settings", mock_settings):
+            with patch("src.services.captioning.OpenRouter") as mock_or:
+                mock_or.return_value = MagicMock()
+
+                _get_client()
+
+                call_kwargs = mock_or.call_args.kwargs
+                assert "retry_config" in call_kwargs
+                retry_config = call_kwargs["retry_config"]
+                assert retry_config.strategy == "backoff"
 
 
 class TestGenerateCaption:
@@ -101,223 +88,214 @@ class TestGenerateCaption:
 
     @pytest.fixture(autouse=True)
     def reset_client_cache(self):
-        """Reset the global client cache before each test."""
         import src.services.captioning as cap
 
-        cap._openai_client = None
+        cap._client = None
         yield
 
     @pytest.mark.asyncio
-    async def test_caption_without_transcript(
-        self, tmp_path, mock_settings, mock_httpx_response, mock_openai_completion
-    ):
-        """Test caption generation without transcript."""
-        video_path = tmp_path / "test.mp4"
-        video_path.write_bytes(b"fake video content")
+    async def test_caption_without_transcript(self, mock_settings, mock_client):
+        mock_client.chat.send_async.side_effect = [
+            _mock_response("A person walking in a sunny park."),
+            _mock_response('{"tags": ["person", "walking", "park", "outdoor", "sunny"]}'),
+        ]
 
         with (
             patch("src.services.captioning.settings", mock_settings),
-            patch("httpx.AsyncClient") as mock_http,
-            patch("src.services.captioning._get_openai_client") as mock_get_client,
+            patch("src.services.captioning._get_client", return_value=mock_client),
         ):
-            # Setup HTTP mock
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_httpx_response)
-            mock_http.return_value.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_http.return_value.__aexit__ = AsyncMock(return_value=None)
+            caption = await generate_caption(b"fake video data")
 
-            # Setup OpenAI mock
-            mock_openai = AsyncMock()
-            mock_openai.chat.completions.create = AsyncMock(return_value=mock_openai_completion)
-            mock_get_client.return_value = mock_openai
+        assert "person" in caption
+        assert "walking" in caption
+        assert "park" in caption
 
-            caption = await generate_caption(video_path)
-
-            # Should return tags
-            assert "person" in caption or "walking" in caption or "park" in caption
-
-            # Verify Molmo prompt was used (without transcript)
-            call_args = mock_client.post.call_args
-            json_body = call_args.kwargs["json"]
-            user_content = json_body["messages"][0]["content"]
-            assert any(c.get("text") == MOLMO_PROMPT for c in user_content if "text" in c)
+        # Verify the description call used CAPTION_PROMPT (without transcript)
+        first_call = mock_client.chat.send_async.call_args_list[0]
+        messages = first_call.kwargs["messages"]
+        user_content = messages[0]["content"]
+        text_part = next(c["text"] for c in user_content if c.get("type") == "text")
+        assert text_part == CAPTION_PROMPT
 
     @pytest.mark.asyncio
-    async def test_caption_with_transcript(
-        self, tmp_path, mock_settings, mock_httpx_response, mock_openai_completion
-    ):
-        """Test caption generation with transcript."""
-        video_path = tmp_path / "test.mp4"
-        video_path.write_bytes(b"fake video content")
+    async def test_caption_with_transcript(self, mock_settings, mock_client):
+        mock_client.chat.send_async.side_effect = [
+            _mock_response("A person talking in a park."),
+            _mock_response('{"tags": ["person", "talking", "park"]}'),
+        ]
 
         with (
             patch("src.services.captioning.settings", mock_settings),
-            patch("httpx.AsyncClient") as mock_http,
-            patch("src.services.captioning._get_openai_client") as mock_get_client,
+            patch("src.services.captioning._get_client", return_value=mock_client),
         ):
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_httpx_response)
-            mock_http.return_value.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_http.return_value.__aexit__ = AsyncMock(return_value=None)
+            caption = await generate_caption(b"fake video data", transcript="Hello world")
 
-            mock_openai = AsyncMock()
-            mock_openai.chat.completions.create = AsyncMock(return_value=mock_openai_completion)
-            mock_get_client.return_value = mock_openai
-
-            caption = await generate_caption(video_path, transcript="Hello world")
-
-            # Verify transcript was included in prompt
-            call_args = mock_client.post.call_args
-            json_body = call_args.kwargs["json"]
-            user_content = json_body["messages"][0]["content"]
-            text_content = next(c["text"] for c in user_content if "text" in c)
-            assert "Hello world" in text_content
+        # Verify transcript was included in the remote call
+        first_call = mock_client.chat.send_async.call_args_list[0]
+        messages = first_call.kwargs["messages"]
+        user_content = messages[0]["content"]
+        text_part = next(c["text"] for c in user_content if c.get("type") == "text")
+        assert "Hello world" in text_part
 
     @pytest.mark.asyncio
-    async def test_caption_api_error(self, tmp_path, mock_settings):
-        """Test caption generation when API returns error."""
-        video_path = tmp_path / "test.mp4"
-        video_path.write_bytes(b"fake video content")
+    async def test_caption_empty_transcript_uses_base_prompt(self, mock_settings, mock_client):
+        mock_client.chat.send_async.side_effect = [
+            _mock_response("A person in a park."),
+            _mock_response('{"tags": ["person", "park"]}'),
+        ]
 
         with (
             patch("src.services.captioning.settings", mock_settings),
-            patch("httpx.AsyncClient") as mock_http,
+            patch("src.services.captioning._get_client", return_value=mock_client),
         ):
-            mock_client = AsyncMock()
-            mock_response = MagicMock()
-            mock_response.raise_for_status.side_effect = httpx.HTTPStatusError(
-                "API Error", request=MagicMock(), response=MagicMock()
-            )
-            mock_client.post = AsyncMock(return_value=mock_response)
-            mock_http.return_value.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_http.return_value.__aexit__ = AsyncMock(return_value=None)
+            await generate_caption(b"fake video data", transcript="")
 
-            with pytest.raises(httpx.HTTPStatusError):
-                await generate_caption(video_path)
+        first_call = mock_client.chat.send_async.call_args_list[0]
+        messages = first_call.kwargs["messages"]
+        user_content = messages[0]["content"]
+        text_part = next(c["text"] for c in user_content if c.get("type") == "text")
+        assert text_part == CAPTION_PROMPT
 
     @pytest.mark.asyncio
-    async def test_caption_json_parse_error(self, tmp_path, mock_settings, mock_httpx_response):
-        """Test caption generation when tag extraction returns invalid JSON."""
-        video_path = tmp_path / "test.mp4"
-        video_path.write_bytes(b"fake video content")
+    async def test_caption_no_choices_raises(self, mock_settings, mock_client):
+        mock_client.chat.send_async.return_value = _mock_empty_response()
 
         with (
             patch("src.services.captioning.settings", mock_settings),
-            patch("httpx.AsyncClient") as mock_http,
-            patch("src.services.captioning._get_openai_client") as mock_get_client,
+            patch("src.services.captioning._get_client", return_value=mock_client),
         ):
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_httpx_response)
-            mock_http.return_value.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_http.return_value.__aexit__ = AsyncMock(return_value=None)
-
-            # Return invalid JSON from tag extraction
-            mock_completion = MagicMock()
-            mock_completion.choices = [MagicMock(message=MagicMock(content="not valid json"))]
-
-            mock_openai = AsyncMock()
-            mock_openai.chat.completions.create = AsyncMock(return_value=mock_completion)
-            mock_get_client.return_value = mock_openai
-
-            caption = await generate_caption(video_path)
-
-            # Should return empty string on JSON parse failure
-            assert caption == ""
+            with pytest.raises(RuntimeError, match="returned no choices"):
+                await generate_caption(b"fake video data")
 
     @pytest.mark.asyncio
-    async def test_caption_empty_tags(self, tmp_path, mock_settings, mock_httpx_response):
-        """Test caption generation when tag extraction returns empty tags."""
-        video_path = tmp_path / "test.mp4"
-        video_path.write_bytes(b"fake video content")
+    async def test_caption_empty_content_raises(self, mock_settings, mock_client):
+        mock_client.chat.send_async.return_value = _mock_response("")
 
         with (
             patch("src.services.captioning.settings", mock_settings),
-            patch("httpx.AsyncClient") as mock_http,
-            patch("src.services.captioning._get_openai_client") as mock_get_client,
+            patch("src.services.captioning._get_client", return_value=mock_client),
         ):
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_httpx_response)
-            mock_http.return_value.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_http.return_value.__aexit__ = AsyncMock(return_value=None)
-
-            mock_completion = MagicMock()
-            mock_completion.choices = [MagicMock(message=MagicMock(content='{"tags": []}'))]
-
-            mock_openai = AsyncMock()
-            mock_openai.chat.completions.create = AsyncMock(return_value=mock_completion)
-            mock_get_client.return_value = mock_openai
-
-            caption = await generate_caption(video_path)
-
-            # Should return empty string for empty tags
-            assert caption == ""
+            with pytest.raises(RuntimeError, match="Failed to retrieve text content"):
+                await generate_caption(b"fake video data")
 
     @pytest.mark.asyncio
-    async def test_caption_tags_truncated_to_15(self, tmp_path, mock_settings, mock_httpx_response):
-        """Test that tags are truncated to maximum 15."""
-        video_path = tmp_path / "test.mp4"
-        video_path.write_bytes(b"fake video content")
+    async def test_caption_tags_truncated_to_15(self, mock_settings, mock_client):
+        tags = [f"tag{i}" for i in range(20)]
+        mock_client.chat.send_async.side_effect = [
+            _mock_response("A detailed scene description."),
+            _mock_response(json.dumps({"tags": tags})),
+        ]
 
         with (
             patch("src.services.captioning.settings", mock_settings),
-            patch("httpx.AsyncClient") as mock_http,
-            patch("src.services.captioning._get_openai_client") as mock_get_client,
+            patch("src.services.captioning._get_client", return_value=mock_client),
         ):
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_httpx_response)
-            mock_http.return_value.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_http.return_value.__aexit__ = AsyncMock(return_value=None)
+            caption = await generate_caption(b"fake video data")
 
-            # Return 20 tags
-            tags = [f"tag{i}" for i in range(20)]
-            mock_completion = MagicMock()
-            mock_completion.choices = [
-                MagicMock(message=MagicMock(content=json.dumps({"tags": tags})))
-            ]
-
-            mock_openai = AsyncMock()
-            mock_openai.chat.completions.create = AsyncMock(return_value=mock_completion)
-            mock_get_client.return_value = mock_openai
-
-            caption = await generate_caption(video_path)
-
-            # Should have exactly 15 tags
-            result_tags = caption.split(", ")
-            assert len(result_tags) == 15
+        result_tags = caption.split(", ")
+        assert len(result_tags) == 15
 
     @pytest.mark.asyncio
-    async def test_caption_tags_lowercased(self, tmp_path, mock_settings, mock_httpx_response):
-        """Test that tags are converted to lowercase."""
-        video_path = tmp_path / "test.mp4"
-        video_path.write_bytes(b"fake video content")
+    async def test_caption_tags_lowercased(self, mock_settings, mock_client):
+        mock_client.chat.send_async.side_effect = [
+            _mock_response("A scene with mixed case tags."),
+            _mock_response('{"tags": ["UPPERCASE", "MixedCase", "lowercase"]}'),
+        ]
 
         with (
             patch("src.services.captioning.settings", mock_settings),
-            patch("httpx.AsyncClient") as mock_http,
-            patch("src.services.captioning._get_openai_client") as mock_get_client,
+            patch("src.services.captioning._get_client", return_value=mock_client),
         ):
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_httpx_response)
-            mock_http.return_value.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_http.return_value.__aexit__ = AsyncMock(return_value=None)
+            caption = await generate_caption(b"fake video data")
 
-            mock_completion = MagicMock()
-            mock_completion.choices = [
-                MagicMock(
-                    message=MagicMock(content='{"tags": ["UPPERCASE", "MixedCase", "lowercase"]}')
-                )
-            ]
+        assert "uppercase" in caption
+        assert "mixedcase" in caption
+        assert "lowercase" in caption
+        assert "UPPERCASE" not in caption
 
-            mock_openai = AsyncMock()
-            mock_openai.chat.completions.create = AsyncMock(return_value=mock_completion)
-            mock_get_client.return_value = mock_openai
 
-            caption = await generate_caption(video_path)
+class TestExtractTags:
+    """Tests for _extract_tags function."""
 
-            assert "uppercase" in caption
-            assert "mixedcase" in caption
-            assert "lowercase" in caption
-            assert "UPPERCASE" not in caption
+    @pytest.fixture(autouse=True)
+    def reset_client_cache(self):
+        import src.services.captioning as cap
+
+        cap._client = None
+        yield
+
+    @pytest.mark.asyncio
+    async def test_tags_extracted(self, mock_settings, mock_client):
+        mock_client.chat.send_async.return_value = _mock_response(
+            '{"tags": ["person", "walking", "park"]}'
+        )
+
+        with (
+            patch("src.services.captioning.settings", mock_settings),
+            patch("src.services.captioning._get_client", return_value=mock_client),
+        ):
+            tags = await _extract_tags("A person walking in a park.")
+
+        assert tags == "person, walking, park"
+
+    @pytest.mark.asyncio
+    async def test_empty_tags_raises(self, mock_settings, mock_client):
+        mock_client.chat.send_async.return_value = _mock_response('{"tags": []}')
+
+        with (
+            patch("src.services.captioning.settings", mock_settings),
+            patch("src.services.captioning._get_client", return_value=mock_client),
+        ):
+            with pytest.raises(ValueError, match="Failed to extract tags"):
+                await _extract_tags("test description")
+
+    @pytest.mark.asyncio
+    async def test_invalid_json_raises(self, mock_settings, mock_client):
+        mock_client.chat.send_async.return_value = _mock_response("not valid json")
+
+        with (
+            patch("src.services.captioning.settings", mock_settings),
+            patch("src.services.captioning._get_client", return_value=mock_client),
+        ):
+            with pytest.raises(ValueError, match="Failed to parse JSON"):
+                await _extract_tags("test description")
+
+    @pytest.mark.asyncio
+    async def test_no_choices_raises(self, mock_settings, mock_client):
+        mock_client.chat.send_async.return_value = _mock_empty_response()
+
+        with (
+            patch("src.services.captioning.settings", mock_settings),
+            patch("src.services.captioning._get_client", return_value=mock_client),
+        ):
+            with pytest.raises(RuntimeError, match="returned no choices"):
+                await _extract_tags("test description")
+
+    @pytest.mark.asyncio
+    async def test_uses_reasoning_effort_none(self, mock_settings, mock_client):
+        mock_client.chat.send_async.return_value = _mock_response('{"tags": ["test"]}')
+
+        with (
+            patch("src.services.captioning.settings", mock_settings),
+            patch("src.services.captioning._get_client", return_value=mock_client),
+        ):
+            await _extract_tags("test description")
+
+        call_kwargs = mock_client.chat.send_async.call_args.kwargs
+        assert call_kwargs["reasoning"] == {"effort": "none"}
+
+    @pytest.mark.asyncio
+    async def test_uses_json_schema_response_format(self, mock_settings, mock_client):
+        mock_client.chat.send_async.return_value = _mock_response('{"tags": ["test"]}')
+
+        with (
+            patch("src.services.captioning.settings", mock_settings),
+            patch("src.services.captioning._get_client", return_value=mock_client),
+        ):
+            await _extract_tags("test description")
+
+        call_kwargs = mock_client.chat.send_async.call_args.kwargs
+        assert call_kwargs["response_format"]["type"] == "json_schema"
 
 
 class TestCaptioningEdgeCases:
@@ -325,197 +303,82 @@ class TestCaptioningEdgeCases:
 
     @pytest.fixture(autouse=True)
     def reset_client_cache(self):
-        """Reset the global client cache before each test."""
         import src.services.captioning as cap
 
-        cap._openai_client = None
+        cap._client = None
         yield
 
     @pytest.mark.asyncio
-    async def test_nonexistent_video_file(self, tmp_path, mock_settings):
-        """Test caption generation with non-existent file."""
-        video_path = tmp_path / "nonexistent.mp4"
-
-        with patch("src.services.captioning.settings", mock_settings):
-            with pytest.raises(FileNotFoundError):
-                await generate_caption(video_path)
-
-    @pytest.mark.asyncio
-    async def test_empty_video_file(
-        self, tmp_path, mock_settings, mock_httpx_response, mock_openai_completion
-    ):
-        """Test caption generation with empty file."""
-        video_path = tmp_path / "empty.mp4"
-        video_path.write_bytes(b"")
+    async def test_transcript_with_special_characters(self, mock_settings, mock_client):
+        mock_client.chat.send_async.side_effect = [
+            _mock_response("A scene with special content."),
+            _mock_response('{"tags": ["scene", "special"]}'),
+        ]
 
         with (
             patch("src.services.captioning.settings", mock_settings),
-            patch("httpx.AsyncClient") as mock_http,
-            patch("src.services.captioning._get_openai_client") as mock_get_client,
+            patch("src.services.captioning._get_client", return_value=mock_client),
         ):
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_httpx_response)
-            mock_http.return_value.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_http.return_value.__aexit__ = AsyncMock(return_value=None)
-
-            mock_openai = AsyncMock()
-            mock_openai.chat.completions.create = AsyncMock(return_value=mock_openai_completion)
-            mock_get_client.return_value = mock_openai
-
-            # Should still attempt to process (API will handle invalid data)
-            caption = await generate_caption(video_path)
-            assert isinstance(caption, str)
-
-    @pytest.mark.asyncio
-    async def test_transcript_with_special_characters(
-        self, tmp_path, mock_settings, mock_httpx_response, mock_openai_completion
-    ):
-        """Test caption generation with special characters in transcript."""
-        video_path = tmp_path / "test.mp4"
-        video_path.write_bytes(b"fake video content")
-
-        with (
-            patch("src.services.captioning.settings", mock_settings),
-            patch("httpx.AsyncClient") as mock_http,
-            patch("src.services.captioning._get_openai_client") as mock_get_client,
-        ):
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_httpx_response)
-            mock_http.return_value.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_http.return_value.__aexit__ = AsyncMock(return_value=None)
-
-            mock_openai = AsyncMock()
-            mock_openai.chat.completions.create = AsyncMock(return_value=mock_openai_completion)
-            mock_get_client.return_value = mock_openai
-
-            # Transcript with special chars, newlines, quotes
             transcript = 'Hello "world"\n\tTest <script>alert("xss")</script>'
-            caption = await generate_caption(video_path, transcript=transcript)
+            caption = await generate_caption(b"fake video data", transcript=transcript)
 
-            assert isinstance(caption, str)
+        assert isinstance(caption, str)
 
     @pytest.mark.asyncio
-    async def test_very_long_transcript(
-        self, tmp_path, mock_settings, mock_httpx_response, mock_openai_completion
-    ):
-        """Test caption generation with very long transcript."""
-        video_path = tmp_path / "test.mp4"
-        video_path.write_bytes(b"fake video content")
+    async def test_very_long_transcript(self, mock_settings, mock_client):
+        mock_client.chat.send_async.side_effect = [
+            _mock_response("A long video scene."),
+            _mock_response('{"tags": ["long", "video"]}'),
+        ]
 
         with (
             patch("src.services.captioning.settings", mock_settings),
-            patch("httpx.AsyncClient") as mock_http,
-            patch("src.services.captioning._get_openai_client") as mock_get_client,
+            patch("src.services.captioning._get_client", return_value=mock_client),
         ):
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_httpx_response)
-            mock_http.return_value.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_http.return_value.__aexit__ = AsyncMock(return_value=None)
-
-            mock_openai = AsyncMock()
-            mock_openai.chat.completions.create = AsyncMock(return_value=mock_openai_completion)
-            mock_get_client.return_value = mock_openai
-
-            # Very long transcript
             transcript = "word " * 10000
-            caption = await generate_caption(video_path, transcript=transcript)
+            caption = await generate_caption(b"fake video data", transcript=transcript)
 
-            assert isinstance(caption, str)
+        assert isinstance(caption, str)
 
     @pytest.mark.asyncio
-    async def test_tags_with_commas(self, tmp_path, mock_settings, mock_httpx_response):
-        """Test handling tags that contain commas."""
-        video_path = tmp_path / "test.mp4"
-        video_path.write_bytes(b"fake video content")
+    async def test_tags_with_commas(self, mock_settings, mock_client):
+        mock_client.chat.send_async.return_value = _mock_response(
+            '{"tags": ["hello, world", "one, two, three"]}'
+        )
 
         with (
             patch("src.services.captioning.settings", mock_settings),
-            patch("httpx.AsyncClient") as mock_http,
-            patch("src.services.captioning._get_openai_client") as mock_get_client,
+            patch("src.services.captioning._get_client", return_value=mock_client),
         ):
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_httpx_response)
-            mock_http.return_value.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_http.return_value.__aexit__ = AsyncMock(return_value=None)
+            tags = await _extract_tags("test description")
 
-            # Tags with commas
-            mock_completion = MagicMock()
-            mock_completion.choices = [
-                MagicMock(
-                    message=MagicMock(content='{"tags": ["hello, world", "one, two, three"]}')
-                )
-            ]
-
-            mock_openai = AsyncMock()
-            mock_openai.chat.completions.create = AsyncMock(return_value=mock_completion)
-            mock_get_client.return_value = mock_openai
-
-            caption = await generate_caption(video_path)
-
-            # Tags with internal commas will result in more items when split
-            assert "hello" in caption.lower()
+        assert "hello" in tags.lower()
 
     @pytest.mark.asyncio
-    async def test_unicode_tags(self, tmp_path, mock_settings, mock_httpx_response):
-        """Test handling unicode characters in tags."""
-        video_path = tmp_path / "test.mp4"
-        video_path.write_bytes(b"fake video content")
+    async def test_unicode_tags(self, mock_settings, mock_client):
+        mock_client.chat.send_async.return_value = _mock_response(
+            '{"tags": ["\u4e2d\u6587", "\U0001f600 emoji", "caf\u00e9"]}'
+        )
 
         with (
             patch("src.services.captioning.settings", mock_settings),
-            patch("httpx.AsyncClient") as mock_http,
-            patch("src.services.captioning._get_openai_client") as mock_get_client,
+            patch("src.services.captioning._get_client", return_value=mock_client),
         ):
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_httpx_response)
-            mock_http.return_value.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_http.return_value.__aexit__ = AsyncMock(return_value=None)
+            tags = await _extract_tags("test description")
 
-            mock_completion = MagicMock()
-            mock_completion.choices = [
-                MagicMock(
-                    message=MagicMock(
-                        content='{"tags": ["\u4e2d\u6587", "\U0001f600 emoji", "caf\u00e9"]}'
-                    )
-                )
-            ]
-
-            mock_openai = AsyncMock()
-            mock_openai.chat.completions.create = AsyncMock(return_value=mock_completion)
-            mock_get_client.return_value = mock_openai
-
-            caption = await generate_caption(video_path)
-
-            assert "\u4e2d\u6587" in caption  # Chinese characters
-            assert "caf\u00e9" in caption
+        assert "\u4e2d\u6587" in tags
+        assert "caf\u00e9" in tags
 
     @pytest.mark.asyncio
-    async def test_malformed_json_with_tags_key(self, tmp_path, mock_settings, mock_httpx_response):
-        """Test handling JSON that has tags but wrong format."""
-        video_path = tmp_path / "test.mp4"
-        video_path.write_bytes(b"fake video content")
+    async def test_malformed_json_tags_not_array(self, mock_settings, mock_client):
+        mock_client.chat.send_async.return_value = _mock_response(
+            '{"tags": "not an array"}'
+        )
 
         with (
             patch("src.services.captioning.settings", mock_settings),
-            patch("httpx.AsyncClient") as mock_http,
-            patch("src.services.captioning._get_openai_client") as mock_get_client,
+            patch("src.services.captioning._get_client", return_value=mock_client),
         ):
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_httpx_response)
-            mock_http.return_value.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_http.return_value.__aexit__ = AsyncMock(return_value=None)
-
-            # Tags is a string instead of array
-            mock_completion = MagicMock()
-            mock_completion.choices = [
-                MagicMock(message=MagicMock(content='{"tags": "not an array"}'))
-            ]
-
-            mock_openai = AsyncMock()
-            mock_openai.chat.completions.create = AsyncMock(return_value=mock_completion)
-            mock_get_client.return_value = mock_openai
-
-            caption = await generate_caption(video_path)
-
-            # Should handle gracefully
-            assert isinstance(caption, str)
+            # When tags is a string, iterating gives characters; doesn't crash
+            tags = await _extract_tags("test description")
+            assert isinstance(tags, str)

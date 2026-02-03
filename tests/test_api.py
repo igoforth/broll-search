@@ -391,7 +391,7 @@ class TestModels:
             scene_index=0,
             start_time=10.123,
             end_time=15.678,
-            processing_status="pending",
+            processing_tags=[],
         )
         assert abs(scene.duration - 5.555) < 0.001
 
@@ -411,5 +411,5 @@ class TestModels:
         from sqlalchemy import inspect
 
         mapper = inspect(Scene)
-        status_column = mapper.columns["processing_status"]
-        assert status_column.default.arg == "pending"
+        tags_column = mapper.columns["processing_tags"]
+        assert tags_column.default.arg == list

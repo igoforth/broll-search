@@ -292,8 +292,8 @@ def reset_captioning_cache():
     """Reset the captioning client cache before and after tests."""
     import src.services.captioning as cap
 
-    orig_client = cap._openai_client
+    orig_client = cap._client
 
     yield
 
-    cap._openai_client = orig_client
+    cap._client = orig_client

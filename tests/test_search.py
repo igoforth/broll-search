@@ -252,7 +252,7 @@ class TestSearchScenes:
 
             call_args = mock_session.execute.call_args
             sql = str(call_args[0][0])
-            assert "processing_status = 'complete'" in sql
+            assert "transcript_embedding IS NOT NULL" in sql or "caption_embedding IS NOT NULL" in sql or "image_embedding IS NOT NULL" in sql
 
     @pytest.mark.asyncio
     async def test_search_empty_results(self, mock_session, mock_embedding):

@@ -13,124 +13,6 @@ from src.jobs.caption import caption_scenes, process_scene_caption
 from src.jobs.embed import embed_keyframes
 
 
-class TestIngestVideos:
-    """Tests for ingest_videos function."""
-
-    @pytest.mark.asyncio
-    async def test_ingest_scans_input_path(self, mock_job, mock_settings, mock_session_factory):
-        """Test that ingest scans the input path for videos."""
-        mock_settings.input_path = MagicMock()
-        mock_settings.input_path.glob.return_value = []
-
-        with (
-            patch("src.jobs.ingest.settings", mock_settings),
-            patch("src.jobs.ingest.async_session_factory", mock_session_factory),
-        ):
-            result = await ingest_videos(mock_job, filename_pattern="*.mp4")
-
-            mock_settings.input_path.glob.assert_called()
-
-    @pytest.mark.asyncio
-    async def test_ingest_processes_found_videos(self, mock_job, mock_settings, mock_session):
-        """Test that found videos are processed."""
-        video_path = Path("/test/video.mp4")
-        mock_settings.input_path = MagicMock()
-        mock_settings.input_path.glob.side_effect = [[video_path], []]
-
-        mock_factory = MagicMock()
-        mock_factory.return_value.__aenter__ = AsyncMock(return_value=mock_session)
-        mock_factory.return_value.__aexit__ = AsyncMock(return_value=None)
-
-        with (
-            patch("src.jobs.ingest.settings", mock_settings),
-            patch("src.jobs.ingest.async_session_factory", mock_factory),
-            patch(
-                "src.jobs.ingest.process_video", new_callable=AsyncMock, return_value=5
-            ) as mock_process,
-        ):
-            result = await ingest_videos(mock_job, filename_pattern="*.mp4")
-
-            mock_process.assert_called_once()
-            assert result["videos_processed"] == 1
-            assert result["scenes_created"] == 5
-
-    @pytest.mark.asyncio
-    async def test_ingest_handles_processing_errors(self, mock_job, mock_settings, mock_session):
-        """Test that processing errors are captured."""
-        video_path = Path("/test/video.mp4")
-        mock_settings.input_path = MagicMock()
-        mock_settings.input_path.glob.side_effect = [[video_path], []]
-
-        mock_factory = MagicMock()
-        mock_factory.return_value.__aenter__ = AsyncMock(return_value=mock_session)
-        mock_factory.return_value.__aexit__ = AsyncMock(return_value=None)
-
-        with (
-            patch("src.jobs.ingest.settings", mock_settings),
-            patch("src.jobs.ingest.async_session_factory", mock_factory),
-            patch(
-                "src.jobs.ingest.process_video",
-                new_callable=AsyncMock,
-                side_effect=Exception("Processing failed"),
-            ),
-        ):
-            result = await ingest_videos(mock_job, filename_pattern="*.mp4")
-
-            assert result["videos_processed"] == 0
-            assert len(result["errors"]) == 1
-            assert "Processing failed" in result["errors"][0]["error"]
-
-    @pytest.mark.asyncio
-    async def test_ingest_updates_job_progress(self, mock_job, mock_settings, mock_session):
-        """Test that job progress is updated."""
-        videos = [Path(f"/test/video{i}.mp4") for i in range(4)]
-        mock_settings.input_path = MagicMock()
-        mock_settings.input_path.glob.side_effect = [videos, []]
-
-        mock_factory = MagicMock()
-        mock_factory.return_value.__aenter__ = AsyncMock(return_value=mock_session)
-        mock_factory.return_value.__aexit__ = AsyncMock(return_value=None)
-
-        progress_values = []
-
-        def capture_progress(*args, **kwargs):
-            progress_values.append(mock_job.progress)
-            return 1
-
-        with (
-            patch("src.jobs.ingest.settings", mock_settings),
-            patch("src.jobs.ingest.async_session_factory", mock_factory),
-            patch(
-                "src.jobs.ingest.process_video",
-                new_callable=AsyncMock,
-                side_effect=capture_progress,
-            ),
-        ):
-            await ingest_videos(mock_job, filename_pattern="*.mp4")
-
-            # Progress should increase with each video
-            assert mock_job.progress == 1.0
-
-    @pytest.mark.asyncio
-    async def test_ingest_uses_exact_pattern(self, mock_job, mock_settings, mock_session):
-        """Test that ingest uses the exact pattern provided."""
-        mock_settings.input_path = MagicMock()
-        mock_settings.input_path.glob.return_value = []
-
-        mock_factory = MagicMock()
-        mock_factory.return_value.__aenter__ = AsyncMock(return_value=mock_session)
-        mock_factory.return_value.__aexit__ = AsyncMock(return_value=None)
-
-        with (
-            patch("src.jobs.ingest.settings", mock_settings),
-            patch("src.jobs.ingest.async_session_factory", mock_factory),
-        ):
-            await ingest_videos(mock_job, filename_pattern="*.mp4")
-
-            # Should be called once with the exact pattern
-            mock_settings.input_path.glob.assert_called_once_with("*.mp4")
-
-
 class TestProcessVideo:
     """Tests for process_video function."""
 
@@ -144,61 +26,65 @@ class TestProcessVideo:
             status="completed",
         )
 
-        mock_result = MagicMock()
-        mock_result.scalar_one_or_none.return_value = video
-        mock_session.execute = AsyncMock(return_value=mock_result)
-
         with patch("src.jobs.ingest.settings", mock_settings):
-            result = await process_video(
-                mock_session, Path("/test/video.mp4"), force_reprocess=False
-            )
+            result = await process_video(mock_session, video, force_reprocess=False)
 
             assert result is None
 
     @pytest.mark.asyncio
-    async def test_process_video_force_reprocess_deletes_existing(
-        self, mock_session, mock_settings
-    ):
-        """Test that force_reprocess deletes existing video."""
-        existing_video = Video(
+    async def test_process_video_force_reprocess(self, mock_session, mock_settings):
+        """Test that force_reprocess cleans up and reprocesses."""
+        video = Video(
             id=uuid.uuid4(),
             path="/test/video.mp4",
             filename="video.mp4",
             status="completed",
         )
-
-        mock_result = MagicMock()
-        mock_result.scalar_one_or_none.return_value = existing_video
-        mock_session.execute = AsyncMock(return_value=mock_result)
-        mock_session.delete = AsyncMock()
-        mock_session.flush = AsyncMock()
+        video.scenes = []
 
         with (
             patch("src.jobs.ingest.settings", mock_settings),
             patch(
                 "src.jobs.ingest.get_video_metadata",
                 new_callable=AsyncMock,
-                return_value={"duration": 60.0, "frame_rate": 30.0, "resolution": "1920x1080"},
+                return_value={
+                    "duration": 60.0,
+                    "frame_rate": 30.0,
+                    "resolution": "1920x1080",
+                    "title": None,
+                    "year": None,
+                    "genre": None,
+                    "description": None,
+                    "show_name": None,
+                    "season_number": None,
+                    "episode_number": None,
+                },
             ),
             patch(
                 "src.jobs.ingest.detect_scenes",
                 new_callable=AsyncMock,
-                return_value=[],
+                return_value=[(0.0, 5.0)],
+            ),
+            patch(
+                "src.jobs.ingest.extract_keyframe",
+                new_callable=AsyncMock,
+                return_value=Path("/tmp/keyframe.jpg"),
             ),
         ):
-            await process_video(mock_session, Path("/test/video.mp4"), force_reprocess=True)
+            result = await process_video(mock_session, video, force_reprocess=True)
 
-            mock_session.delete.assert_called_once_with(existing_video)
+            assert result == 1
+            assert video.status == "completed"
 
     @pytest.mark.asyncio
     async def test_process_video_creates_scenes(self, mock_session, mock_settings):
         """Test that scenes are created for detected boundaries."""
-        mock_result = MagicMock()
-        mock_result.scalar_one_or_none.return_value = None
-        mock_session.execute = AsyncMock(return_value=mock_result)
-        mock_session.add = MagicMock()
-        mock_session.flush = AsyncMock()
-        mock_session.commit = AsyncMock()
+        video = Video(
+            id=uuid.uuid4(),
+            path="/test/video.mp4",
+            filename="video.mp4",
+            status="pending",
+        )
 
         scenes = [(0.0, 5.0), (5.0, 10.0), (10.0, 15.0)]
 
@@ -207,7 +93,18 @@ class TestProcessVideo:
             patch(
                 "src.jobs.ingest.get_video_metadata",
                 new_callable=AsyncMock,
-                return_value={"duration": 15.0, "frame_rate": 30.0, "resolution": "1920x1080"},
+                return_value={
+                    "duration": 15.0,
+                    "frame_rate": 30.0,
+                    "resolution": "1920x1080",
+                    "title": None,
+                    "year": None,
+                    "genre": None,
+                    "description": None,
+                    "show_name": None,
+                    "season_number": None,
+                    "episode_number": None,
+                },
             ),
             patch(
                 "src.jobs.ingest.detect_scenes",
@@ -219,36 +116,21 @@ class TestProcessVideo:
                 new_callable=AsyncMock,
                 return_value=Path("/tmp/keyframe.jpg"),
             ),
-            patch(
-                "src.jobs.ingest.extract_scene_clip",
-                new_callable=AsyncMock,
-                return_value=Path("/tmp/clip.mp4"),
-            ),
         ):
-            result = await process_video(
-                mock_session, Path("/test/video.mp4"), force_reprocess=False
-            )
+            result = await process_video(mock_session, video, force_reprocess=False)
 
-            assert result == 3  # 3 scenes created
-            # Video + 3 scenes = 4 add calls
-            assert mock_session.add.call_count == 4
+            assert result == 3
+            assert mock_session.add.call_count == 3
 
     @pytest.mark.asyncio
     async def test_process_video_sets_failed_on_error(self, mock_session, mock_settings):
         """Test that video status is set to failed on error."""
-        mock_result = MagicMock()
-        mock_result.scalar_one_or_none.return_value = None
-        mock_session.execute = AsyncMock(return_value=mock_result)
-        mock_session.add = MagicMock()
-        mock_session.flush = AsyncMock()
-        mock_session.commit = AsyncMock()
-
-        added_objects = []
-
-        def capture_add(obj):
-            added_objects.append(obj)
-
-        mock_session.add.side_effect = capture_add
+        video = Video(
+            id=uuid.uuid4(),
+            path="/test/video.mp4",
+            filename="video.mp4",
+            status="pending",
+        )
 
         with (
             patch("src.jobs.ingest.settings", mock_settings),
@@ -259,10 +141,8 @@ class TestProcessVideo:
             ),
         ):
             with pytest.raises(Exception, match="Metadata error"):
-                await process_video(mock_session, Path("/test/video.mp4"), force_reprocess=False)
+                await process_video(mock_session, video, force_reprocess=False)
 
-            # Video should be marked as failed
-            video = added_objects[0]
             assert video.status == "failed"
             assert "Metadata error" in video.error_message
 
@@ -272,7 +152,7 @@ class TestCaptionScenes:
 
     @pytest.mark.asyncio
     async def test_caption_scenes_queries_pending(self, mock_job, mock_session):
-        """Test that caption queries pending/clips_extracted scenes."""
+        """Test that caption queries transcribed scenes."""
         mock_result = MagicMock()
         mock_result.scalars.return_value.all.return_value = []
         mock_session.execute = AsyncMock(return_value=mock_result)
@@ -287,38 +167,6 @@ class TestCaptionScenes:
 
             assert result["scenes_captioned"] == 0
             assert result["errors"] == []
-
-    @pytest.mark.asyncio
-    async def test_caption_scenes_processes_scenes(self, mock_job, mock_session, tmp_path):
-        """Test that scenes are processed."""
-        scene = Scene(
-            id=uuid.uuid4(),
-            video_id=uuid.uuid4(),
-            scene_index=0,
-            start_time=0.0,
-            end_time=5.0,
-            scene_clip_path=str(tmp_path / "clip.mp4"),
-            processing_status="clips_extracted",
-        )
-        (tmp_path / "clip.mp4").touch()
-
-        mock_result = MagicMock()
-        mock_result.scalars.return_value.all.return_value = [scene]
-        mock_session.execute = AsyncMock(return_value=mock_result)
-        mock_session.commit = AsyncMock()
-
-        mock_factory = MagicMock()
-        mock_factory.return_value.__aenter__ = AsyncMock(return_value=mock_session)
-        mock_factory.return_value.__aexit__ = AsyncMock(return_value=None)
-
-        with (
-            patch("src.jobs.caption.async_session_factory", mock_factory),
-            patch("src.jobs.caption.process_scene_caption", new_callable=AsyncMock) as mock_process,
-        ):
-            result = await caption_scenes(mock_job)
-
-            mock_process.assert_called_once()
-            assert result["scenes_captioned"] == 1
 
     @pytest.mark.asyncio
     async def test_caption_scenes_filters_by_video_id(self, mock_job, mock_session):
@@ -337,7 +185,6 @@ class TestCaptionScenes:
         with patch("src.jobs.caption.async_session_factory", mock_factory):
             await caption_scenes(mock_job, video_id=video_id)
 
-            # Verify video_id was used in query
             mock_session.execute.assert_called_once()
 
 
@@ -345,27 +192,35 @@ class TestProcessSceneCaption:
     """Tests for process_scene_caption function."""
 
     @pytest.mark.asyncio
-    async def test_process_scene_caption_success(self, mock_session, mock_settings, tmp_path):
+    async def test_process_scene_caption_success(self, mock_session, tmp_path):
         """Test successful scene captioning."""
-        clip_path = tmp_path / "clip.mp4"
-        clip_path.touch()
+        video_path = tmp_path / "video.mp4"
+        video_path.touch()
+
+        video = Video(
+            id=uuid.uuid4(),
+            path=str(video_path),
+            filename="video.mp4",
+            status="completed",
+        )
 
         scene = Scene(
             id=uuid.uuid4(),
-            video_id=uuid.uuid4(),
+            video_id=video.id,
             scene_index=0,
             start_time=0.0,
             end_time=5.0,
-            scene_clip_path=str(clip_path),
-            transcript="Hello world",  # Already transcribed by transcribe job
-            processing_status="transcribed",
+            transcript="Hello world",
+            processing_tags=["transcript"],
         )
-
-        mock_settings.delete_intermediates = False
-        mock_session.flush = AsyncMock()
+        scene.video = video
 
         with (
-            patch("src.jobs.caption.settings", mock_settings),
+            patch(
+                "src.jobs.caption.extract_clip",
+                new_callable=AsyncMock,
+                return_value=b"fake clip bytes",
+            ),
             patch(
                 "src.jobs.caption.generate_caption",
                 new_callable=AsyncMock,
@@ -381,112 +236,84 @@ class TestProcessSceneCaption:
 
             assert scene.caption == "person, walking, outdoor"
             assert scene.caption_embedding == [0.1] * 1024
-            assert scene.processing_status == "captioned"
+            assert "caption" in scene.processing_tags
 
     @pytest.mark.asyncio
-    async def test_process_scene_caption_no_clip_path(self, mock_session, mock_settings):
-        """Test error when scene has no clip path."""
-        scene = Scene(
+    async def test_process_scene_caption_no_video_path(self, mock_session):
+        """Test error when video has no path."""
+        video = Video(
             id=uuid.uuid4(),
-            video_id=uuid.uuid4(),
-            scene_index=0,
-            start_time=0.0,
-            end_time=5.0,
-            scene_clip_path=None,
-            processing_status="clips_extracted",
+            path="",
+            filename="video.mp4",
+            status="completed",
         )
-
-        with (
-            patch("src.jobs.caption.settings", mock_settings),
-            pytest.raises(ValueError, match="has no scene clip path"),
-        ):
-            await process_scene_caption(mock_session, scene)
-
-    @pytest.mark.asyncio
-    async def test_process_scene_caption_clip_not_found(
-        self, mock_session, mock_settings, tmp_path
-    ):
-        """Test error when clip file doesn't exist."""
-        scene = Scene(
-            id=uuid.uuid4(),
-            video_id=uuid.uuid4(),
-            scene_index=0,
-            start_time=0.0,
-            end_time=5.0,
-            scene_clip_path=str(tmp_path / "nonexistent.mp4"),
-            processing_status="clips_extracted",
-        )
-
-        with (
-            patch("src.jobs.caption.settings", mock_settings),
-            pytest.raises(FileNotFoundError, match="Scene clip not found"),
-        ):
-            await process_scene_caption(mock_session, scene)
-
-    @pytest.mark.asyncio
-    async def test_process_scene_caption_deletes_intermediate(
-        self, mock_session, mock_settings, tmp_path
-    ):
-        """Test that intermediate clip is deleted when configured."""
-        clip_path = tmp_path / "clip.mp4"
-        clip_path.touch()
 
         scene = Scene(
             id=uuid.uuid4(),
-            video_id=uuid.uuid4(),
+            video_id=video.id,
             scene_index=0,
             start_time=0.0,
             end_time=5.0,
-            scene_clip_path=str(clip_path),
-            transcript="",  # Already transcribed
-            processing_status="transcribed",
+            processing_tags=["transcript"],
         )
+        scene.video = video
 
-        mock_settings.delete_intermediates = True
-        mock_session.flush = AsyncMock()
-
-        with (
-            patch("src.jobs.caption.settings", mock_settings),
-            patch(
-                "src.jobs.caption.generate_caption",
-                new_callable=AsyncMock,
-                return_value="caption",
-            ),
-            patch(
-                "src.jobs.caption.get_text_embedding",
-                new_callable=AsyncMock,
-                return_value=[0.1] * 1024,
-            ),
-        ):
+        with pytest.raises(ValueError, match="has no video file path"):
             await process_scene_caption(mock_session, scene)
 
-            assert not clip_path.exists()
-            assert scene.scene_clip_path is None
+    @pytest.mark.asyncio
+    async def test_process_scene_caption_video_not_found(self, mock_session, tmp_path):
+        """Test error when video file doesn't exist."""
+        video = Video(
+            id=uuid.uuid4(),
+            path=str(tmp_path / "nonexistent.mp4"),
+            filename="nonexistent.mp4",
+            status="completed",
+        )
+
+        scene = Scene(
+            id=uuid.uuid4(),
+            video_id=video.id,
+            scene_index=0,
+            start_time=0.0,
+            end_time=5.0,
+            processing_tags=["transcript"],
+        )
+        scene.video = video
+
+        with pytest.raises(FileNotFoundError, match="Video file not found"):
+            await process_scene_caption(mock_session, scene)
 
     @pytest.mark.asyncio
-    async def test_process_scene_caption_with_none_transcript(
-        self, mock_session, mock_settings, tmp_path
-    ):
+    async def test_process_scene_caption_with_none_transcript(self, mock_session, tmp_path):
         """Test that captioning works with None transcript."""
-        clip_path = tmp_path / "clip.mp4"
-        clip_path.touch()
+        video_path = tmp_path / "video.mp4"
+        video_path.touch()
+
+        video = Video(
+            id=uuid.uuid4(),
+            path=str(video_path),
+            filename="video.mp4",
+            status="completed",
+        )
 
         scene = Scene(
             id=uuid.uuid4(),
-            video_id=uuid.uuid4(),
+            video_id=video.id,
             scene_index=0,
             start_time=0.0,
             end_time=5.0,
-            scene_clip_path=str(clip_path),
-            transcript=None,  # No transcript available
-            processing_status="transcribed",
+            transcript=None,
+            processing_tags=["transcript"],
         )
-
-        mock_settings.delete_intermediates = False
-        mock_session.flush = AsyncMock()
+        scene.video = video
 
         with (
-            patch("src.jobs.caption.settings", mock_settings),
+            patch(
+                "src.jobs.caption.extract_clip",
+                new_callable=AsyncMock,
+                return_value=b"fake clip bytes",
+            ),
             patch(
                 "src.jobs.caption.generate_caption",
                 new_callable=AsyncMock,
@@ -500,7 +327,6 @@ class TestProcessSceneCaption:
         ):
             await process_scene_caption(mock_session, scene)
 
-            # Should caption successfully even without transcript
             assert scene.transcript is None
             assert scene.caption == "caption"
 
@@ -531,19 +357,23 @@ class TestEmbedKeyframes:
         keyframe_path = tmp_path / "keyframe.jpg"
         keyframe_path.touch()
 
+        scene_id = uuid.uuid4()
         scene = Scene(
-            id=uuid.uuid4(),
+            id=scene_id,
             video_id=uuid.uuid4(),
             scene_index=0,
             start_time=0.0,
             end_time=5.0,
             keyframe_path=str(keyframe_path),
-            processing_status="captioned",
+            processing_tags=["transcript", "caption"],
         )
 
-        mock_result = MagicMock()
-        mock_result.scalars.return_value.all.return_value = [scene]
-        mock_session.execute = AsyncMock(return_value=mock_result)
+        # First call returns scene IDs, second call returns full scenes
+        id_result = MagicMock()
+        id_result.scalars.return_value.all.return_value = [scene_id]
+        scene_result = MagicMock()
+        scene_result.scalars.return_value.all.return_value = [scene]
+        mock_session.execute = AsyncMock(side_effect=[id_result, scene_result])
         mock_session.commit = AsyncMock()
 
         mock_factory = MagicMock()
@@ -553,33 +383,36 @@ class TestEmbedKeyframes:
         with (
             patch("src.jobs.embed.async_session_factory", mock_factory),
             patch(
-                "src.jobs.embed.get_image_embedding",
+                "src.jobs.embed.batch_get_image_embeddings",
                 new_callable=AsyncMock,
-                return_value=[0.1] * 1024,
+                return_value=[[0.1] * 1024],
             ),
         ):
             result = await embed_keyframes(mock_job)
 
             assert result["scenes_embedded"] == 1
             assert scene.image_embedding == [0.1] * 1024
-            assert scene.processing_status == "complete"
+            assert "image" in scene.processing_tags
 
     @pytest.mark.asyncio
     async def test_embed_keyframes_no_keyframe_path(self, mock_job, mock_session):
         """Test error when scene has no keyframe path."""
+        scene_id = uuid.uuid4()
         scene = Scene(
-            id=uuid.uuid4(),
+            id=scene_id,
             video_id=uuid.uuid4(),
             scene_index=0,
             start_time=0.0,
             end_time=5.0,
             keyframe_path=None,
-            processing_status="captioned",
+            processing_tags=["transcript", "caption"],
         )
 
-        mock_result = MagicMock()
-        mock_result.scalars.return_value.all.return_value = [scene]
-        mock_session.execute = AsyncMock(return_value=mock_result)
+        id_result = MagicMock()
+        id_result.scalars.return_value.all.return_value = [scene_id]
+        scene_result = MagicMock()
+        scene_result.scalars.return_value.all.return_value = [scene]
+        mock_session.execute = AsyncMock(side_effect=[id_result, scene_result])
         mock_session.commit = AsyncMock()
 
         mock_factory = MagicMock()
@@ -596,19 +429,22 @@ class TestEmbedKeyframes:
     @pytest.mark.asyncio
     async def test_embed_keyframes_keyframe_not_found(self, mock_job, mock_session, tmp_path):
         """Test error when keyframe file doesn't exist."""
+        scene_id = uuid.uuid4()
         scene = Scene(
-            id=uuid.uuid4(),
+            id=scene_id,
             video_id=uuid.uuid4(),
             scene_index=0,
             start_time=0.0,
             end_time=5.0,
             keyframe_path=str(tmp_path / "nonexistent.jpg"),
-            processing_status="captioned",
+            processing_tags=["transcript", "caption"],
         )
 
-        mock_result = MagicMock()
-        mock_result.scalars.return_value.all.return_value = [scene]
-        mock_session.execute = AsyncMock(return_value=mock_result)
+        id_result = MagicMock()
+        id_result.scalars.return_value.all.return_value = [scene_id]
+        scene_result = MagicMock()
+        scene_result.scalars.return_value.all.return_value = [scene]
+        mock_session.execute = AsyncMock(side_effect=[id_result, scene_result])
         mock_session.commit = AsyncMock()
 
         mock_factory = MagicMock()
@@ -625,27 +461,6 @@ class TestEmbedKeyframes:
 
 class TestJobEdgeCases:
     """Edge cases for job modules."""
-
-    @pytest.mark.asyncio
-    async def test_ingest_empty_input_directory(self, mock_job, mock_settings, mock_session):
-        """Test ingest with no videos found."""
-        mock_settings.input_path = MagicMock()
-        mock_settings.input_path.glob.return_value = []
-
-        mock_factory = MagicMock()
-        mock_factory.return_value.__aenter__ = AsyncMock(return_value=mock_session)
-        mock_factory.return_value.__aexit__ = AsyncMock(return_value=None)
-
-        with (
-            patch("src.jobs.ingest.settings", mock_settings),
-            patch("src.jobs.ingest.async_session_factory", mock_factory),
-        ):
-            result = await ingest_videos(mock_job)
-
-            assert result["videos_processed"] == 0
-            assert result["scenes_created"] == 0
-            # Note: Progress stays at 0 when no videos to process (loop never runs)
-            # This is expected behavior - no work to track progress for
 
     @pytest.mark.asyncio
     async def test_caption_empty_batch(self, mock_job, mock_session):
