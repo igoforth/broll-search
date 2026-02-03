@@ -13,10 +13,10 @@ class Settings(BaseSettings):
     )
 
     # Database
-    database_url: str = "postgresql+asyncpg://broll:broll@localhost:5432/broll"
+    database_url: str
 
     # API Keys
-    openrouter_api_key: str = ""
+    openrouter_api_key: str
 
     # Paths
     input_path: Path = Path("./data/videos")
@@ -24,13 +24,24 @@ class Settings(BaseSettings):
     thumbnail_path: Path = Path("./data/thumbnails")
 
     # Model config
-    caption_model: str = "tollea1234/Molmo2-8B-FP8"
+    caption_model: str = "allenai/Molmo2-8B"
     clip_model: str = "jinaai/jina-clip-v2"
     embedding_dim: int = 1024
+
+    # Caption backend: "openrouter" or "vllm"
+    caption_backend: Literal["openrouter", "vllm"] = "openrouter"
+
+    # vLLM remote config
+    vllm_base_url: str = "https://vllm.goforth.systems"
+    vllm_cf_access_client_id: str
+    vllm_cf_access_client_secret: str
 
     # Thumbnails
     thumbnail_width: int = 640
     thumbnail_height: int = 360
+
+    # Upload
+    chunk_size_mb: int = 50
 
     # Processing
     scene_threshold: float = 27.0
@@ -41,4 +52,4 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    return Settings()  # pyright: ignore[reportCallIssue]

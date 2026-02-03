@@ -6,7 +6,7 @@ requires-python = ">=3.12"
 
 dependencies = [
     "aiofiles>=24.1.0",
-    "aiolimiter>=1.1.0",
+    "openrouter>=0.1.3",
     "fastapi[standard]>=0.115.0",
     "uvicorn[standard]>=0.34.0",
     "pydantic>=2.10.0",
@@ -29,15 +29,15 @@ dependencies = [
     "mistral-common[audio]>=1.8.8",
     "accelerate>=1.12.0",
     "librosa>=0.11.0",
-    "openai>=2.15.0",
     "einops>=0.8.1",
     "timm",
     "decord2>=0.0.2",
     "molmo_utils",
     "compressed-tensors",
+    "openai>=2.16.0",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
     "pytest>=8.0.0",
     "pytest-asyncio>=0.24.0",
@@ -46,6 +46,7 @@ dev = [
     "httpx>=0.28.1",
     "aiosqlite>=0.20.0",
     "ruff>=0.8.0",
+    "bashlex>=0.18",
 ]
 
 [build-system]
