@@ -4,7 +4,7 @@ from typing import Any
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from src.config import get_settings
@@ -42,8 +42,14 @@ class Video(Base):
     duration_seconds: Mapped[float | None] = mapped_column()
     frame_rate: Mapped[float | None] = mapped_column()
     resolution: Mapped[str | None] = mapped_column(String(50))
+    title: Mapped[str | None] = mapped_column(Text)
+    year: Mapped[int | None] = mapped_column()
+    genre: Mapped[str | None] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text)
+    show_name: Mapped[str | None] = mapped_column(Text)
+    season_number: Mapped[int | None] = mapped_column()
+    episode_number: Mapped[int | None] = mapped_column()
     status: Mapped[str] = mapped_column(String(50), default="pending")
-    encoded_path: Mapped[str | None] = mapped_column(Text)
     error_message: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -66,9 +72,10 @@ class Scene(Base):
     keyframe_path: Mapped[str | None] = mapped_column(Text)
     transcript: Mapped[str | None] = mapped_column(Text)  # Raw audio transcription
     caption: Mapped[str | None] = mapped_column(Text)  # Visual+audio-informed caption
+    transcript_embedding = mapped_column(Vector(get_settings().embedding_dim))
     caption_embedding = mapped_column(Vector(get_settings().embedding_dim))
     image_embedding = mapped_column(Vector(get_settings().embedding_dim))
-    processing_status: Mapped[str] = mapped_column(String(50), default="pending")
+    processing_tags: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     video: Mapped["Video"] = relationship(back_populates="scenes")
@@ -79,7 +86,14 @@ class Scene(Base):
 
     __table_args__ = (
         Index("ix_scenes_video_id", "video_id"),
-        Index("ix_scenes_processing_status", "processing_status"),
+        Index("ix_scenes_processing_tags", "processing_tags", postgresql_using="gin"),
+        Index(
+            "ix_scenes_transcript_embedding",
+            "transcript_embedding",
+            postgresql_using="hnsw",
+            postgresql_with={"m": 16, "ef_construction": 64},
+            postgresql_ops={"transcript_embedding": "vector_cosine_ops"},
+        ),
         Index(
             "ix_scenes_image_embedding",
             "image_embedding",
