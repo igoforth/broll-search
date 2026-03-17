@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Claude Code environment setup script
 # Configure in .claude/settings.local.json:
-#   { "env": { "CLAUDE_ENV_FILE": "/home/igoforth/.local/src/ai_broll/scripts/claude/claude-env.sh" } }
+#   { "env": { "CLAUDE_ENV_FILE": "<project-root>/scripts/claude/claude-env.sh" } }
 
 SCRIPT_PATH="${BASH_SOURCE[0]:-$CLAUDE_ENV_FILE}"
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"

@@ -1,4 +1,10 @@
+# Environment
 .env
+.env.local
+!.env.example
+!**/.env.local.example
+
+# Python
 __pycache__/
 *.pyc
 *.pyo
@@ -8,8 +14,27 @@ __pycache__/
 dist/
 build/
 .venv/
-.zed/
 venv/
+
+# Data
 data/
+
+# Logs
 *.log
+
+# IDE
+.zed/
+.vscode/
+.idea/
+
+# OS
 .DS_Store
+
+# Secrets
+*.crt
+*.key
+
+# Frontend
+frontend/node_modules/
+frontend/.next/
+frontend/out/

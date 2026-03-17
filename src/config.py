@@ -31,10 +31,13 @@ class Settings(BaseSettings):
     # Caption backend: "openrouter" or "vllm"
     caption_backend: Literal["openrouter", "vllm"] = "openrouter"
 
-    # vLLM remote config
-    vllm_base_url: str = "https://vllm.goforth.systems"
-    vllm_cf_access_client_id: str
-    vllm_cf_access_client_secret: str
+    # vLLM remote config (only needed if caption_backend="vllm")
+    vllm_base_url: str = ""
+    vllm_cf_access_client_id: str = ""
+    vllm_cf_access_client_secret: str = ""
+
+    # CORS (comma-separated origins)
+    cors_origins: str = "http://localhost:3000"
 
     # Thumbnails
     thumbnail_width: int = 640
